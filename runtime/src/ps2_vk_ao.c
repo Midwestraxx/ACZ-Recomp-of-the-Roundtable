@@ -46,7 +46,6 @@ static float ao_env(const char *name, float dflt) {
 static u8 ao_fog_curve[AO_FOG_KNOTS];    /* fog factor, 0..255, far to near */
 int ao_fog_on;
 
-#if PS2_GAME_ACZERO
 /* Looks at the scene draws before `end`: depth-tested, depth-writing geometry
  * on the occluded colour and depth targets. */
 void ao_fog_sample(u32 end, u32 color, u32 depth) {
@@ -129,7 +128,6 @@ void ao_fog_sample(u32 end, u32 color, u32 depth) {
                 (unsigned long long)stat_frames, verts, line);
     }
 }
-#endif
 
 /* Darken creases in `t` using the depth in `zt`.  Uses its own rendering; the
  * caller must forget whatever it had bound. */

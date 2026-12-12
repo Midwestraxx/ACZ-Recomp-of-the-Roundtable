@@ -400,9 +400,9 @@ static void requirements_resolve(void) {
             snprintf(why, sizeof why, "it is for %s, and this is " PS2_GAME_ID,
                      m->game);
             switch_off(m, why);
-        } else if (!PS2_GAME_AC5 && !m->game[0]) {
-            /* A mod that names no game may carry AC5 addresses, which would
-               corrupt this one. */
+        } else if (!m->game[0]) {
+            /* A mod that names no game may be an AC5 mod carrying AC5
+               addresses, which would corrupt this game. */
             switch_off(m, "its mod.toml does not say game = \"" PS2_GAME_ID "\"");
         } else if (requires_each(m, NULL, NULL) < 0) {
             switch_off(m, "its requires line is malformed -- write it as "
@@ -476,7 +476,6 @@ void ps2_mod_init(void) {
     DIR *d;
     struct dirent *e;
     u32 enabled = 0, files = 0;
-    symbols_load("config/game_symbols.txt", NULL);
     if (getenv("PS2_NO_MODS")) {
         mods_off = 1;
         ps2_log("mod: disabled by PS2_NO_MODS");
@@ -565,71 +564,6 @@ static const ac5_api *api_of(mod_info *m) {
 
 const ac5_api *ps2_mod_api_at(unsigned i) {
     return i < ps2_mod_count() ? api_of(&mods[load_order[i]]) : NULL;
-}
-
-#define AC5_ULZ_SETUP  0x00102A78u
-
-/* ps2_code_hash() of the first four words of the decompressor set-up. */
-static const u64 ulz_setup_hash = 0x8A08B46F8034DE77ULL;
-static u64 archive_served, archive_passed;
-
-static int archive_member_setup(ps2_ctx *ctx, void *user) {
-    u32 state = ps2_arg(ctx, 0), dst = ps2_arg(ctx, 2);
-    u32 loader = state - 4u, slot, member, count, table, capacity;
-    u8 mode;
-    (void)user;
-    ps2_hook_call_original(AC5_ULZ_SETUP, ctx);
-    mode = ps2_r8(loader);
-    slot = ps2_r32(loader + 48u);
-    if ((mode != 4 && mode != 5) || slot >= 7u) return 1;
-    member = ps2_r16(loader + 244u + 2u * slot);
-    if (!ps2_vfs_pac_is_changed(member)) {
-        archive_passed++;
-        return 1;
-    }
-    count = ps2_r32(loader + 56u);
-    table = ps2_r32(loader + 64u);
-    capacity = member < count ? ps2_r32(table + 8u * count + 4u * member) : 0;
-    if (capacity != ps2_vfs_pac_size(member)) {
-        static int said;
-        if (!said++)
-            ps2_log("mod: the game's DATA.TBL says member %u is %u bytes and "
-                    "the filesystem says %u -- the table it holds is not the "
-                    "one served, so the member is left to its decompressor",
-                    member, capacity, ps2_vfs_pac_size(member));
-        return 1;
-    }
-    if (ps2_vfs_pac_fill_guest(member, dst, capacity) < 0) {
-        ps2_log("mod: DATA.PAC member %u could not be built; the game gets it "
-                "empty", member);
-        for (u32 i = 0; i < capacity; i++) ps2_w8(dst + i, 0);
-    }
-    ps2_w32(state + 28u, 0);
-    archive_served++;
-    ps2_log("mod: DATA.PAC member %u (%u bytes) served from the filesystem",
-            member, capacity);
-    return 1;
-}
-
-static void archive_driver_install(void) {
-    if (!PS2_GAME_AC5) {
-        ps2_vfs_pac_revert("changed DATA.PAC members are only supported in AC5: "
-                           "its loader hook has no " PS2_GAME_NAME " address");
-        return;
-    }
-    if (ps2_code_hash(AC5_ULZ_SETUP, 4u) != ulz_setup_hash) {
-        ps2_vfs_pac_revert("the code at 00102A78 is not DATA.PAC's decompressor "
-                           "set-up this runtime was written against");
-        return;
-    }
-    if (ps2_hook_replace(AC5_ULZ_SETUP, archive_member_setup, NULL, INT_MAX,
-                         "mod host (DATA.PAC)") < 0) {
-        ps2_vfs_pac_revert("DATA.PAC's decompressor could not be hooked; the "
-                           "hook: line above says why");
-        return;
-    }
-    ps2_log("mod: DATA.PAC's loader reads %u changed member(s) from the "
-            "filesystem", ps2_vfs_pac_changed());
 }
 
 static int str_cmp(const void *a, const void *b) {
@@ -780,7 +714,9 @@ static void data_files_load(mod_info *m) {
 
 void ps2_mod_start(void) {
     if (mods_off) return;
-    if (ps2_vfs_pac_changed() && !ps2_vfs_pac_flat()) archive_driver_install();
+    if (ps2_vfs_pac_changed() && !ps2_vfs_pac_flat())
+        ps2_vfs_pac_revert("changed members of an indexed DATA.PAC (AC5's form) "
+                           "are not supported");
     for (u32 k = 0; k < ps2_mod_count(); k++) {
         mod_info *m = &mods[load_order[k]];
         if (m->enabled) data_files_load(m);
@@ -820,11 +756,6 @@ void ps2_mod_report(void) {
             if (!m->enabled)
                 ps2_log("      switched off: %s", m->off_why);
         }
-        if (archive_served || archive_passed)
-            ps2_log("   DATA.PAC loads: %llu member(s) served from the "
-                    "filesystem, %llu left to the game's decompressor",
-                    (unsigned long long)archive_served,
-                    (unsigned long long)archive_passed);
         ps2_modapi_report();
     }
     ps2_patch_report();

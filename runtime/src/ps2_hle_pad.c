@@ -28,23 +28,6 @@ static u16 pad_seen[PS2_PAD_PORTS];
 static pthread_mutex_t pad_lock = PTHREAD_MUTEX_INITIALIZER;
 static u64 pad_latches;
 
-enum { PAD_PATH_BOTH = 0, PAD_PATH_LIBPAD2, PAD_PATH_DBC };
-static int pad_path(void) {
-    static int cached = -1;
-    if (cached < 0) {
-        const char *e = PS2_DEVENV("PS2_PAD_PATH");
-        cached = PAD_PATH_LIBPAD2;
-        if (!PS2_GAME_AC5) e = NULL;   /* the DBCMAN report is AC5's layout */
-        if (e && !strcmp(e, "libpad2")) cached = PAD_PATH_LIBPAD2;
-        else if (e && !strcmp(e, "dbc")) cached = PAD_PATH_DBC;
-        else if (e && !strcmp(e, "both")) cached = PAD_PATH_BOTH;
-        if (cached != PAD_PATH_BOTH)
-            ps2_log("pad: only the %s path will report input",
-                    cached == PAD_PATH_LIBPAD2 ? "libpad2" : "DBCMAN");
-    }
-    return cached;
-}
-
 void ps2_pad_publish(int port, const ps2_pad_state *st) {
     if (port < 0 || port >= PS2_PAD_PORTS) return;
     pthread_mutex_lock(&pad_lock);
@@ -193,7 +176,6 @@ typedef struct {
 static pad_socket sockets[MAX_SOCKETS];
 static int pad_inited;
 static u64 pad_reads;
-static u64 dbc_calls;
 
 void ps2_pad_init(void) {
     memset(sockets, 0, sizeof(sockets));
@@ -207,7 +189,6 @@ void ps2_pad_init(void) {
     memcpy(pad_poll, ps2_pad_host, sizeof(pad_poll));
     pad_inited = 0;
     pad_reads = 0;
-    dbc_calls = 0;
     pad_latches = 0;
 }
 
@@ -255,7 +236,6 @@ static const ps2_pad_state *state_for(int socket) {
 
 void hle_scePad2GetState(ps2_ctx *ctx) {
     const ps2_pad_state *st = state_for((int)ps2_arg(ctx, 0));
-    if (pad_path() == PAD_PATH_DBC) { HRET(scePad2StateNoLink); return; }
     HRET(st->connected ? scePad2StateStable : scePad2StateNoLink);
 }
 
@@ -346,7 +326,6 @@ void hle_scePad2Read(ps2_ctx *ctx) {
 
     pad_reads++;
     buttons = pad_buttons(port_of((int)ps2_arg(ctx, 0)), st);
-    if (pad_path() == PAD_PATH_DBC) buttons = 0;
     if (ps2_verbose) {
         static u16 last[PS2_PAD_PORTS];
         int port = port_of((int)ps2_arg(ctx, 0));
@@ -426,140 +405,9 @@ void hle_sceVibGetProfile(ps2_ctx *ctx) {
     HRET(1);
 }
 
-#define DBC_DEV0            8u
-#define DBC_DEV_STRIDE      48u
-#define DBC_KIND_PLAYER1    2u
-
-static const u32 dbc_slot_of[8] = { 0, 1, 2, 3, 4, 5, 7, 6 };
-
-static u32 dbc_raw(u32 obj, int j, int out) {
-    int lo = (int)ps2_r8(obj + 341u + (u32)j);
-    int hi = (int)ps2_r8(obj + 357u + (u32)j);
-    int raw;
-    if (hi <= lo) return (u32)(lo > 0 ? lo - 1 : 0);
-    raw = lo + (out * (hi - lo) + 127) / 255;
-    if (raw < lo) raw = lo;
-    if (raw > hi) raw = hi;
-    return (u32)raw;
-}
-
-static int dbc_axis(int neg, int pos) {
-    int v = 128 + (pos - neg) / 2;
-    if (v < 0) v = 0;
-    if (v > 255) v = 255;
-    return v;
-}
-
-static void dbc_trace(u32 obj) {
-    u32 mgr = obj + 0x330u, inp = obj + 0x47Cu;
-    u32 n = ps2_r8(mgr + 328u);
-    static u32 last_edge = 0xFFFFFFFFu;
-    static u32 last_n = 0xFFFFFFFFu;
-    static u32 last_held = 0xFFFFFFFFu;
-    u32 edge = n ? ps2_r32(mgr + 64u) : 0;
-    u32 held = n ? ps2_r32(mgr + 36u) : 0;
-    if (edge == last_edge && n == last_n && held == last_held) return;
-    last_edge = edge;
-    last_n = n;
-    last_held = held;
-    ps2_log("dbc: %u device(s), rec0 type=%u cfg=%u held=%08X new=%08X, "
-            "player1 assign=%d", n,
-            n ? ps2_r8(mgr + 44u) : 0, n ? ps2_r8(mgr + 46u) : 0,
-            n ? ps2_r32(mgr + 36u) : 0, edge, (int)(s8)ps2_r8(inp + 116u));
-}
-
-static void dbc_trace_record(u32 obj) {
-    u32 mgr = obj + 0x330u;
-    { static u32 said; if (said != mgr) { said = mgr;
-        ps2_log("dbc: pad manager at %08X, record 0 at %08X "
-                "(prev-field masks at %08X)", mgr, mgr, mgr + 56u); } }
-    u32 n = ps2_r8(mgr + 328u);
-    u32 cur = ps2_r32(mgr + 36u), cur2 = ps2_r32(mgr + 40u);
-    u32 prev = ps2_r32(mgr + 56u), prev2 = ps2_r32(mgr + 60u);
-    u32 nw = ps2_r32(mgr + 64u), nw2 = ps2_r32(mgr + 68u);
-    u32 rep = ps2_r32(mgr + 72u), rep2 = ps2_r32(mgr + 76u);
-    static int quiet;
-    if (!n) return;
-    if (!(cur | cur2 | prev | prev2 | nw | nw2 | rep | rep2)) {
-        if (++quiet > 2) return;
-    } else {
-        quiet = 0;
-    }
-    ps2_log("dbc rec: cur=%08X/%08X prev=%08X/%08X new=%08X/%08X "
-            "rep=%08X/%08X  delay=%u period=%u count=%u",
-            cur, cur2, prev, prev2, nw, nw2, rep, rep2,
-            ps2_r8(mgr + 48u), ps2_r8(mgr + 49u), ps2_r8(mgr + 50u));
-    {
-        u32 k;
-        for (k = 0; k < 3 && k < n + 1u; k++) {
-            u32 r = mgr + 80u * k;
-            ps2_log("   slot %u: type=%u sub=%u flag=%u cur=%08X prev=%08X "
-                    "new=%08X", k, ps2_r8(r + 44u), ps2_r8(r + 45u),
-                    ps2_r8(r + 47u), ps2_r32(r + 36u), ps2_r32(r + 56u),
-                    ps2_r32(r + 64u));
-        }
-    }
-}
-
-void ps2_dbc_report(u32 obj, u32 recv, int rsize) {
-    const ps2_pad_state *st = &ps2_pad_host[0];
-    u16 buttons;
-    u32 dig;
-    int out[8];
-    int l1, r1, l2, r2, tri, sqr, j;
-
-    if (rsize < (int)(DBC_DEV0 + DBC_DEV_STRIDE)) return;
-    dbc_calls++;
-    buttons = pad_buttons(0, st);
-    if (pad_path() == PAD_PATH_LIBPAD2) {
-        ps2_w32(recv + 0u, 0);
-        ps2_w32(recv + 4u, 0);
-        return;
-    }
-    if (!st->connected) {
-        ps2_w32(recv + 0u, 0);
-        ps2_w32(recv + 4u, 0);
-        return;
-    }
-    ps2_w32(recv + 0u, DBC_KIND_PLAYER1);
-    ps2_w32(recv + 4u, 0);
-
-    dig = 0xFFFF0000u | (u32)(u16)~buttons;
-    ps2_w32(recv + DBC_DEV0 + 32u, (dig >>  0) & 0xFFu);
-    ps2_w32(recv + DBC_DEV0 + 36u, (dig >>  8) & 0xFFu);
-    ps2_w32(recv + DBC_DEV0 + 40u, (dig >> 16) & 0xFFu);
-    ps2_w32(recv + DBC_DEV0 + 44u, (dig >> 24) & 0xFFu);
-
-    l1  = (buttons >> PAD_L1)       & 1 ? 255 : 0;
-    r1  = (buttons >> PAD_R1)       & 1 ? 255 : 0;
-    l2  = (buttons >> PAD_L2)       & 1 ? 255 : st->l2;
-    r2  = (buttons >> PAD_R2)       & 1 ? 255 : st->r2;
-    tri = (buttons >> PAD_TRIANGLE) & 1 ? 255 : 0;
-    sqr = (buttons >> PAD_SQUARE)   & 1 ? 255 : 0;
-
-    out[0] = st->lx;
-    out[1] = st->ly;
-    out[2] = dbc_axis(l2, r2);
-    out[3] = dbc_axis(l1, r1);
-    out[4] = st->rx;
-    out[5] = st->ry;
-    out[6] = tri;
-    out[7] = sqr;
-
-    for (j = 0; j < 8; j++)
-        ps2_w32(recv + DBC_DEV0 + 4u * dbc_slot_of[j],
-                dbc_raw(obj, j, out[j]));
-
-    if (PS2_ENV("PS2_TRACE_PAD")) {
-        const char *lv = PS2_DEVENV("PS2_TRACE_PAD");
-        dbc_trace(obj);
-        if (lv && lv[0] >= '2') dbc_trace_record(obj);
-    }
-}
 
 void ps2_pad_latch(void);
 
 void ps2_pad_report(void) {
-    ps2_log("pad: %llu libpad2 reads, %llu DBCMAN device reports",
-            (unsigned long long)pad_reads, (unsigned long long)dbc_calls);
+    ps2_log("pad: %llu libpad2 reads", (unsigned long long)pad_reads);
 }

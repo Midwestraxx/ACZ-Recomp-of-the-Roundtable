@@ -86,15 +86,15 @@ int main(void) {
 
     ps2_settings_defaults(&ps2_cfg);
     /* AC Zero ships Medium (2x, bilinear), borderless, debanding and the jet fix. */
-    const int want_preset = PS2_GAME_ACZERO ? PS2_PRESET_MEDIUM : PS2_PRESET_LOW;
-    CHECK(ps2_cfg.preset == want_preset, "defaults are not %s", PS2_GAME_ACZERO ? "Medium" : "Low");
-    CHECK(ps2_cfg.window_mode == (PS2_GAME_ACZERO ? PS2_WIN_BORDERLESS : PS2_WIN_WINDOWED)
+    const int want_preset = PS2_PRESET_MEDIUM;
+    CHECK(ps2_cfg.preset == want_preset, "defaults are not %s", "Medium");
+    CHECK(ps2_cfg.window_mode == PS2_WIN_BORDERLESS
           && ps2_cfg.fullscreen_type == PS2_WIN_BORDERLESS, "window mode default");
     CHECK(ps2_cfg.graphics_wait == 0 && ps2_cfg.frames_ahead == 2 && ps2_cfg.graphics_thread == 1
           && ps2_cfg.keep_skipped == 0 && ps2_cfg.ordered_display == 0,
           "timing defaults are not the usual behaviour");
     CHECK(ps2_cfg.small_date_copies == 0 && ps2_cfg.skip_tex_decode == 0
-          && ps2_cfg.jet_replay_fix == (PS2_GAME_ACZERO ? 1 : 0),
+          && ps2_cfg.jet_replay_fix == 1,
           "trial options are not off by default (jet fix on for AC Zero)");
     CHECK(ps2_cfg.ao == 1 && ps2_cfg.ao_strength > 0.399f && ps2_cfg.ao_strength < 0.401f,
           "ambient occlusion default is not on at 0.4");
@@ -109,19 +109,19 @@ int main(void) {
         const float want_s[] = { 0.5f, 0.5f, 1.0f, 1.0f, 1.0f };
         for (int i = 0; i < 5; i++) {
             *word = words[i];
-            CHECK(ps2_zero_mission() == (PS2_GAME_ACZERO ? want_m[i] : 0)
-                  && feq(ps2_ao_mission_scale(), PS2_GAME_ACZERO ? want_s[i] : 1.0f),
+            CHECK(ps2_zero_mission() == want_m[i]
+                  && feq(ps2_ao_mission_scale(), want_s[i]),
                   "the mission word is not read as mission number - 1");
         }
         *word = 0;
     }
     CHECK(ps2_settings_preset_matches(&ps2_cfg) == want_preset, "defaults do not match their preset");
-    CHECK(ps2_cfg.anisotropy == (PS2_GAME_ACZERO ? 4 : 0) && ps2_cfg.deinterlace == 1
-          && ps2_cfg.fxaa == 0 && ps2_cfg.deband == (PS2_GAME_ACZERO ? 1 : 0) && ps2_cfg.sharpen == 0.0f && ps2_cfg.scale_filter == PS2_SCALE_BILINEAR
-          && ps2_cfg.aspect == (PS2_GAME_ACZERO ? PS2_ASPECT_AUTO : PS2_ASPECT_STRETCH)
-          && ps2_cfg.game_169 == (PS2_GAME_ACZERO ? 1 : 0) && ps2_cfg.present_mode == PS2_PRESENT_MAILBOX
+    CHECK(ps2_cfg.anisotropy == 4 && ps2_cfg.deinterlace == 1
+          && ps2_cfg.fxaa == 0 && ps2_cfg.deband == 1 && ps2_cfg.sharpen == 0.0f && ps2_cfg.scale_filter == PS2_SCALE_BILINEAR
+          && ps2_cfg.aspect == PS2_ASPECT_AUTO
+          && ps2_cfg.game_169 == 1 && ps2_cfg.present_mode == PS2_PRESENT_MAILBOX
           && ps2_cfg.window_w == 1280 && ps2_cfg.window_h == 896 && ps2_cfg.widescreen == 0
-          && ps2_cfg.internal_res == (PS2_GAME_ACZERO ? 2 : 1),
+          && ps2_cfg.internal_res == 2,
           "defaults differ from the expected ones");
     for (int i = 0; i <= PS2_PRESET_ULTRA; i++) {
         ps2_settings s;
@@ -201,7 +201,7 @@ int main(void) {
               "graphics fields did not round-trip");
         CHECK(b->window_mode == PS2_WIN_EXCLUSIVE && b->fullscreen_type == PS2_WIN_EXCLUSIVE && b->fs_w == 1920
               && b->fs_h == 1080 && feq(b->fs_hz, 143.98f) && b->aspect == PS2_ASPECT_CUSTOM
-              && feq(b->aspect_custom, 2.1f) && b->widescreen == PS2_GAME_AC5 && b->game_169 == 1 && b->game_169_declined == 1
+              && feq(b->aspect_custom, 2.1f) && b->widescreen == 0 && b->game_169 == 1 && b->game_169_declined == 1
               && b->integer_scale == 1
               && b->present_mode == PS2_PRESENT_IMMEDIATE && b->fps_limit == 90 && b->show_fps == 1
               && feq(b->ui_scale, 1.25f), "display fields did not round-trip");
@@ -254,7 +254,7 @@ int main(void) {
               && ps2_cfg.button_deadzone == 0.0f && ps2_cfg.invert[0] == 3,
               "hand-edited analog values were not clamped to PCSX2's ranges");
         /* anisotropy 7 is clamped to 0, which leaves AC Zero's Medium fields as Custom */
-        CHECK(ps2_cfg.preset == (PS2_GAME_ACZERO ? PS2_PRESET_CUSTOM : PS2_PRESET_LOW),
+        CHECK(ps2_cfg.preset == PS2_PRESET_CUSTOM,
               "a preset name that the fields contradict was kept (%d)",
               ps2_cfg.preset);
         f = fopen(ps2_settings_path(), "w");
@@ -359,21 +359,6 @@ int main(void) {
         CHECK(ps2_pad_button(0.5f, 0.4f) == 0 && ps2_pad_button(0.5f, 0.5f) == 1, "button dead zone");
     }
 
-    if (PS2_GAME_AC5) {
-        ps2_w32(0x00440828u, 0x11112222u);
-        ps2_w32(0x0044082Cu, 0x33334444u);
-        ps2_cfg.widescreen = 1;
-        ps2_settings_apply_game_patches();
-        CHECK(ps2_r32(0x00440828u) == 0x43D638F3u && ps2_r32(0x0044082Cu) == 0x43EB7385u, "patch not applied");
-        ps2_cfg.widescreen = 0;
-        ps2_settings_apply_game_patches();
-        CHECK(ps2_r32(0x00440828u) == 0x11112222u && ps2_r32(0x0044082Cu) == 0x33334444u, "patch not removed");
-        ps2_w32(0x00440828u, 0x12345678u);
-        ps2_cfg.widescreen = 1;
-        ps2_settings_apply_game_patches();
-        CHECK(ps2_r32(0x00440828u) == 0x12345678u, "patch overwrote an unexpected value");
-    }
-
     {
         ps2_settings d;
         ps2_settings_defaults(&d);
@@ -416,7 +401,7 @@ int main(void) {
               "texture options were not clamped (%d, %d)", ps2_cfg.texture_panel_fix,
               ps2_cfg.texture_ground_shade);
     }
-    if (PS2_GAME_ACZERO) {
+    {
         const u32 obj = 0x003B3814u, opt = 0x003B3834u, mark = 0x003FFBE0u, byte = 0x003FFBC4u;
         ps2_cfg.game_169 = 0;
         ps2_cfg.game_169_declined = 0;

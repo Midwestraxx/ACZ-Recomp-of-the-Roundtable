@@ -83,13 +83,8 @@ name, converted to the type it asks for:
 some_string_value   = "text"
 ```
 
-To find the names, run with `PS2_PARAM_TRACE=1`. The log lists every distinct
-name the game looks up, with its type and value:
-
-```
-param: <name> (string) = "<value>"
-param: <name> (u16) = 1
-```
+Named values worked through AC5's parameter getters. In Ace Combat Zero they
+are accepted and listed in the report but change nothing.
 
 ## Memory patches: .pnach
 
@@ -114,7 +109,7 @@ modules for `require` in a subdirectory. A script sees one table, `ac5`, which
 is `runtime/include/ac5mod.h` call for call:
 
 ```lua
--- functions: by address, or by name (config/game_symbols.txt, symbols.txt)
+-- functions: by address, or by name (a mod's symbols.txt)
 ac5.hook_before(0x0011DB30, function(ctx) count = count + 1 end)
 ac5.hook_after("param_GetFloat", function(ctx)
     ac5.set_return_float(ctx, ac5.return_float(ctx) * 2)

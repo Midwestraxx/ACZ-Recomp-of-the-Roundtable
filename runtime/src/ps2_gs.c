@@ -337,7 +337,6 @@ void ps2_gs_init(void) {
     gs_vram = (u8 *)calloc(1, GS_VRAM_SIZE);
     if (!gs_vram) ps2_fatal("cannot allocate GS VRAM");
     gs_reg[GS_PRMODECONT] = 1;
-    rn_claims_init();
 }
 
 #define PSM_CT32   0
@@ -3938,9 +3937,8 @@ static void vk_triangle(const gs_vtx *a, const gs_vtx *b, const gs_vtx *c) {
     texrep_ground_triangle(&st, v);
     draw_census(&st, v, 3);
     {
-        int claimed = rn_claim_prim(&st, RN_PRIM_TRI, v, 3);
-        rn_census_prim(&st, RN_PRIM_TRI, v, 3, claimed);
-        if (!claimed) ps2_vk_draw(PS2_VK_TRIANGLES, &st, v, 3);
+        rn_census_prim(&st, RN_PRIM_TRI, v, 3, 0);
+        ps2_vk_draw(PS2_VK_TRIANGLES, &st, v, 3);
     }
     gs_stat_prims++;
 }
@@ -4283,11 +4281,6 @@ static void vk_sprite(const gs_vtx *a, const gs_vtx *b) {
         blitlog[i].s0 = q[0].s; blitlog[i].s1 = q[2].s;
     }
     draw_census(&st, t, 6);
-    if (rn_claim_prim(&st, RN_PRIM_SPRITE, t, 6)) {
-        rn_census_prim(&st, RN_PRIM_SPRITE, t, 3, 1);
-        gs_stat_prims++;
-        return;
-    }
     rn_census_prim(&st, RN_PRIM_SPRITE, t, 3, 0);
     ps2_vk_draw(PS2_VK_TRIANGLES, &st, t, 3);
     ps2_vk_draw(PS2_VK_TRIANGLES, &st, t + 3, 3);
@@ -4302,9 +4295,8 @@ static void vk_line(const gs_vtx *a, const gs_vtx *b) {
     vk_vertex(&v[1], b, (gs_prim & PRIM_IIP) ? 1 : 0, b, st.fst, st.tex_lod);
     draw_census(&st, v, 2);
     {
-        int claimed = rn_claim_prim(&st, RN_PRIM_LINE, v, 2);
-        rn_census_prim(&st, RN_PRIM_LINE, v, 2, claimed);
-        if (!claimed) ps2_vk_draw(PS2_VK_LINES, &st, v, 2);
+        rn_census_prim(&st, RN_PRIM_LINE, v, 2, 0);
+        ps2_vk_draw(PS2_VK_LINES, &st, v, 2);
     }
     gs_stat_prims++;
 }
@@ -4316,9 +4308,8 @@ static void vk_point(const gs_vtx *a) {
     vk_vertex(&v[0], a, 1, a, st.fst, st.tex_lod);
     draw_census(&st, v, 1);
     {
-        int claimed = rn_claim_prim(&st, RN_PRIM_POINT, v, 1);
-        rn_census_prim(&st, RN_PRIM_POINT, v, 1, claimed);
-        if (!claimed) ps2_vk_draw(PS2_VK_POINTS, &st, v, 1);
+        rn_census_prim(&st, RN_PRIM_POINT, v, 1, 0);
+        ps2_vk_draw(PS2_VK_POINTS, &st, v, 1);
     }
     gs_stat_prims++;
 }

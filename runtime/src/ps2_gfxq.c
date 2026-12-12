@@ -30,8 +30,7 @@ enum {
     GQ_GS_PRIV,
     GQ_MMIO,
     GQ_FIELD,
-    GQ_TAG,
-    GQ_INTENT
+    GQ_TAG
 };
 
 static u8 *q_buf;
@@ -72,7 +71,6 @@ int ps2_speed_enabled(void) {
     }
     return value;
 }
-void ps2_scene_speed_report(double dt);
 void ps2_speed_sample(u64 fields, u64 dropped) {
     static u64 prev_ns, prev_fields, prev_dropped, prev_present, prev_n, prev_work;
     static u64 prev_field_wait, prev_ring_wait, prev_drain, prev_bytes;
@@ -89,7 +87,6 @@ void ps2_speed_sample(u64 fields, u64 dropped) {
         prev_present=speed_present_ns; prev_n=speed_present_n; prev_work=speed_work_ns;
         prev_vu_runs=speed_vu_runs; prev_vu_insns=speed_vu_insns; prev_vu_guards=speed_vu_guards;
         pthread_mutex_unlock(&q_lock);
-        ps2_scene_speed_report(0);
         return;
     }
     if (now - prev_ns < 5000000000ull) return;
@@ -106,7 +103,6 @@ void ps2_speed_sample(u64 fields, u64 dropped) {
     ps2_log("speed: EE wait_ms field=%.2f ring=%.2f drain=%.2f; present=%.2f/s present_ms=%.2f worker_active_ms=%.2f",
         (st_field_wait_ns-prev_field_wait)/1e6, (st_producer_ns-prev_ring_wait)/1e6,
         (st_drain_ns-prev_drain)/1e6, (pn-prev_n)/dt, (pt-prev_present)/1e6, (work-prev_work)/1e6);
-    ps2_scene_speed_report(dt);
     ps2_log("speed: VU1 runs=%.2f/s instructions_M=%.3f guard_hits=%llu",
         (vr-prev_vu_runs)/dt, (vi-prev_vu_insns)/1e6, (unsigned long long)(vg-prev_vu_guards));
     prev_vu_runs=vr; prev_vu_insns=vi; prev_vu_guards=vg;
@@ -181,11 +177,6 @@ static u32 q_apply(const u8 *r) {
     case GQ_GS_PRIV: ps2_gs_priv_write_now(get32(r, 1), get64(r, 5)); return 13u;
     case GQ_MMIO:    ps2_gif_ctrl_write(get32(r, 1), get32(r, 5)); return 9u;
     case GQ_TAG:     rn_gs_tag(get32(r, 1), get32(r, 5), get32(r, 9)); return 13u;
-    case GQ_INTENT: {
-        u32 len = get32(r, 1);
-        rn_gs_intent(r + 5, len);
-        return 5u + len;
-    }
     case GQ_FIELD:
         if (!ps2_gs_present_now()) ps2_request_exit();
         return 1u;
@@ -469,12 +460,4 @@ void ps2_gfxq_tag(u32 kind, u32 a, u32 b) {
     { u8 *r = q_reserve(13);
       put8(r, 0, GQ_TAG); put32(r, 1, kind); put32(r, 5, a); put32(r, 9, b);
       q_commit(13); }
-}
-
-void ps2_gfxq_intent(const u8 *rec, u32 len) {
-    if (!ps2_gfxq_on) { rn_gs_intent(rec, len); return; }
-    { u8 *r = q_reserve(5u + len);
-      put8(r, 0, GQ_INTENT); put32(r, 1, len);
-      memcpy(r + 5, rec, len);
-      q_commit(5u + len); }
 }

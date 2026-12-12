@@ -30,15 +30,6 @@ enum {
     RN_VIA_WRITER  = 3
 };
 
-void rn_init(void);
-
-extern int rn_taps_on;
-
-void rn_dma_attrib_slow(int ch, u32 tadr);
-static inline void rn_dma_attrib(int ch, u32 tadr) {
-    if (rn_taps_on) rn_dma_attrib_slow(ch, tadr);
-}
-
 typedef struct rn_emitter {
     u32 site;
     u32 func;
@@ -95,120 +86,8 @@ extern int rn_census_vu_prog;
 extern int rn_census_native_prog;
 extern int rn_vu_kicking;
 
-typedef struct rn_intent_hdr {
-    u16 kind;
-    u16 flags;
-    u32 len;
-    u32 site;
-    u32 emitter;
-} rn_intent_hdr;
-
-enum {
-    RN_INT_CLAIM_END = 1,
-    RN_INT_PRIM2D    = 2,
-    RN_INT_GROUP2D   = 3,
-    RN_INT_SKYDOME   = 4,
-    RN_INT_TRI3D     = 5,
-    RN_INT_BILLBOARD = 6,
-    RN_INT_WORLDTRI  = 7
-};
-
-#define RN_G_WORLD 1u
-
-typedef struct rn_int_prim2d {
-    u32 prim;
-    u32 count;
-    u64 tex0;
-} rn_int_prim2d;
-
-typedef struct rn_vtx2d {
-    u8  r, g, b, a;
-    float s, t, q;
-    u16 u, v;
-    s32 x, y;
-    u32 z;
-    u32 pad;
-} rn_vtx2d;
-
-typedef struct rn_int_skydome {
-    float screen[16];
-    float clip[16];
-    float seg[64];
-    u32 rings, segs;
-    u32 pass;
-    u32 ring0, ring1;
-    u32 layers;
-    u32 z[8];
-} rn_int_skydome;
-
-enum { RN_SKY_DOME = 0, RN_SKY_HAZE = 1 };
-
-typedef struct rn_int_worldtri {
-    float rows[16];
-    u32 z;
-    u32 n;
-} rn_int_worldtri;
-
-typedef struct rn_world_vtx {
-    float pos[4];
-    float uv[2];
-    u32 rgba;
-    u32 pad;
-} rn_world_vtx;
-
-typedef struct rn_int_billboard {
-    float rows[16];
-    float pos[4];
-    float size;
-    float scale[2];
-    u32 zmin;
-    u16 uv[4];
-    u32 rgba;
-    u32 pad;
-} rn_int_billboard;
-
-typedef struct rn_int_tri3d {
-    float screen[16];
-    float clip[16];
-    u32 prim;
-    u32 pad;
-    float colour[12];
-    float uv[12];
-    float pos[12];
-} rn_int_tri3d;
-
-typedef struct rn_sky_ring {
-    float radius, height;
-    u32 rgba;
-    u32 pad;
-} rn_sky_ring;
-
-void rn_gs_intent(const u8 *rec, u32 len);
-
-extern int rn_intents_pending;
-void rn_dma_transfer_slow(int ch, u32 madr, u32 qwc, int after);
-static inline void rn_dma_transfer(int ch, u32 madr, u32 qwc, int after) {
-    if (rn_intents_pending) rn_dma_transfer_slow(ch, madr, qwc, after);
-}
-
-extern int rn_claims_on;
-int rn_claim_prim_slow(const struct ps2_vk_state *st, int kind,
-                       const struct ps2_vk_vertex *v, int n);
-static inline int rn_claim_prim(const struct ps2_vk_state *st, int kind,
-                                const struct ps2_vk_vertex *v, int n) {
-    return rn_claims_on ? rn_claim_prim_slow(st, kind, v, n) : 0;
-}
-void rn_claims_init(void);
-void rn_sun_report(void);
-
-void rn_intent_init(void);
-void rn_fixes_init(void);
-
 void rn_report(void);
 void rn_census_report(const char *why);
-void rn_tap_report(void);
-void rn_intent_report(void);
-void rn_fixes_report(void);
 
 #ifdef __cplusplus
 }

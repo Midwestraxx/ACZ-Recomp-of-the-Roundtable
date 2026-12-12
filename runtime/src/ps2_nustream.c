@@ -125,48 +125,6 @@ int ps2_nustream_selftest(void) {
     return fail;
 }
 
-int ps2_nustream_file_selftest(const char *disc) {
-    const u32 offsets[] = {0, 0x19800, 0x41800, 0x1a295800, 0xb2000};
-    /* The offsets and the headers read at them are AC5's RADIOEE.PAC. */
-    if (!PS2_GAME_AC5) {
-        ps2_log("nustream file test: skipped, it needs the AC5 disc");
-        return 0;
-    }
-    if (ps2_vfs_open(disc)) return 1;
-    const char *name = PS2_GAME_RADIO_ARCHIVE;
-    const ps2_disc_file *f = ps2_vfs_find(name);
-    int fail = 0;
-    for (u32 i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
-        u32 h[16], args[7] = {0}, pos, eof = 0;
-        s16 out[512*2], volumes[48][2] = {{0}};
-        if (!read_bytes(f, offsets[i], sizeof h, (u8 *)h)) return 1;
-        ps2_nustream_command(2, args, "");
-        args[1] = 0; args[2] = 1; ps2_nustream_command(6, args, "");
-        args[1] = ~0u; ps2_nustream_command(8, args, "");
-        args[1] = h[2]; args[2] = h[3]; args[3] = h[4];
-        args[4] = h[6]*4096u/48000u; args[5] = 0; args[6] = offsets[i];
-        ps2_nustream_command(7, args, name);
-        args[0] = 0; ps2_nustream_command(10, args, "");
-        volumes[0][0] = volumes[0][1] = volumes[1][0] = volumes[1][1] = 32767;
-        u64 limit = ((u64)(h[2]/16)*28*4096 + args[4]-1)/args[4];
-        u64 consumed = 0, nonzero = 0;
-        while (consumed <= limit && !eof) {
-            memset(out, 0, sizeof out);
-            ps2_nustream_mix(out, 512, volumes);
-            for (u32 j = 0; j < 1024; j++) nonzero += out[j] != 0;
-            consumed += 512;
-            ps2_nustream_status(0, &pos, &eof);
-            if (eof && consumed <= limit) fail++;
-        }
-        if (!eof || !nonzero || pos != ~0u) fail++;
-        ps2_log("nustream file test: offset=%08X frames=%llu expected=%llu nonzero=%llu eof=%u",
-                offsets[i], (unsigned long long)consumed, (unsigned long long)limit,
-                (unsigned long long)nonzero, eof);
-    }
-    u32 args[7] = {0}; ps2_nustream_command(2, args, "");
-    return fail;
-}
-
 void ps2_nustream_status(u32 slot, u32 *position, u32 *ended) {
     SDL_LockSpinlock(&stream_lock);
     nu_stream *s = &streams[slot];

@@ -180,9 +180,7 @@ extern VkPipeline ao_pipe[2];     /* multiply into the scene, replace it */
 extern int ao_fog_on;
 int ao_mode(void);
 u32 ao_find(u32 from, u32 to, u32 *color);
-#if PS2_GAME_ACZERO
 void ao_fog_sample(u32 end, u32 color, u32 depth);
-#endif
 void ao_pass(VkCommandBuffer cmd, vk_target *t, vk_target *zt);
 
 #endif

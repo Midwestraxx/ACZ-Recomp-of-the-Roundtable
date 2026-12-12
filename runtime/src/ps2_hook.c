@@ -576,26 +576,6 @@ int ps2_hook_remove(int handle) {
     return -1;
 }
 
-static u64 selftest_calls;
-
-static int selftest_hook(ps2_ctx *ctx, void *user) {
-    (void)ctx;
-    (void)user;
-    selftest_calls++;
-    return 0;
-}
-
-void ps2_hook_selftest_attach(void);
-void ps2_hook_selftest_attach(void) {
-    if (!PS2_GAME_AC5) {
-        ps2_log("hook: the self-test target is an AC5 function; skipped");
-        return;
-    }
-    if (ps2_hook_before(0x0011DB30u, selftest_hook, NULL, 0,
-                        "hook-selftest") > 0)
-        ps2_log("hook: self-test attached to 0011DB30");
-}
-
 static void report_chain(const hook_entry *chain, unsigned n, const char *kind) {
     for (unsigned k = 0; k < n; k++)
         ps2_log("      %-7s %s (priority %d)", kind, who(chain[k].owner),
@@ -603,9 +583,6 @@ static void report_chain(const hook_entry *chain, unsigned n, const char *kind) 
 }
 
 void ps2_hook_report(void) {
-    if (selftest_calls)
-        ps2_log("hook: self-test saw %llu call(s) of 0011DB30",
-                (unsigned long long)selftest_calls);
     if (!nsites && !nredirects) return;
     ps2_log("---- hooks ----");
     for (unsigned i = 0; i < nsites; i++) {

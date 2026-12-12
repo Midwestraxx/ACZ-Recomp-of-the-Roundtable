@@ -32,7 +32,7 @@ int ps2_zero_start_169(void) {
 
 /* The option block, once the game has built it: -1 before. */
 static int zero_option(void) {
-    if (!PS2_GAME_ACZERO || !ps2_ram || !ps2_r32(ZERO_OPT_OBJECT)) return -1;
+    if (!ps2_ram || !ps2_r32(ZERO_OPT_OBJECT)) return -1;
     u32 v = ps2_r32(ZERO_OPT_ASPECT);
     return v <= 1u ? (int)v : -1;
 }

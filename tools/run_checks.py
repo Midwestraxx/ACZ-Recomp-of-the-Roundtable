@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Build every target and run every check, then print one summary.
 
-    python tools/run_checks.py [--zero-generated DIR] [--ac5-generated DIR]
-                               [--build-root DIR] [-j N] [--no-build]
+    python tools/run_checks.py [--zero-generated DIR] [--build-root DIR]
+                               [-j N] [--no-build]
 
-Each game is built with PS2_DIAG off and on, where its recompiled code exists:
-generated-zero/ (AC Zero) and generated/ (AC5), or the directories named.  The
-build folders are kept under build/checks/, so later runs are incremental.
+The game is built with PS2_DIAG off and on, where its recompiled code exists:
+generated-zero/, or the directory named.  The build folders are kept under
+build/checks/, so later runs are incremental.
 
 Then every tools/check_*.py and tools/test_*.py runs, with those of
 tools/texpacks and tools/setup.  A check that needs something this machine does
 not have is listed as skipped, and a failure already present upstream as a known
 failure; neither counts as a pass.  Exit code 1 means something else failed.
-test_vfs.py also reads a disc image when ZERO_DISC or AC5_DISC names one.
+test_vfs.py also reads a disc image when ZERO_DISC names one; test_analysis.py,
+test_decode.py and test_mix.py read SLUS_213.46 when ZERO_ELF names it.
 """
 import argparse
 import os
@@ -26,13 +27,9 @@ import paths
 
 # Script, text its output must hold, status, reason.
 EXPECTED = (
-    ('test_analysis.py', 'SLUS_208.51) not found', 'SKIP', 'needs the AC5 disc'),
-    ('test_decode.py', 'SLUS_208.51) not found', 'SKIP', 'needs the AC5 disc'),
-    ('test_mix.py', 'SLUS_208.51) not found', 'SKIP', 'needs the AC5 disc'),
-    ('test_runtime_regressions.py', "No such file or directory: ", 'SKIP',
-     'needs the AC5 generated code'),
-    ('test_runtime_regressions.py', "no attribute 'delay_slots'", 'KNOWN',
-     'upstream: stale fake object in the script (a MinGW link limit follows)'),
+    ('test_analysis.py', 'SLUS_213.46) not found', 'SKIP', 'needs ZERO_ELF'),
+    ('test_decode.py', 'SLUS_213.46) not found', 'SKIP', 'needs ZERO_ELF'),
+    ('test_mix.py', 'SLUS_213.46) not found', 'SKIP', 'needs ZERO_ELF'),
 )
 
 
@@ -95,7 +92,6 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--zero-generated',
                     default=os.path.join(paths.ROOT, 'generated-zero'))
-    ap.add_argument('--ac5-generated', default=paths.GENERATED)
     ap.add_argument('--build-root',
                     default=os.path.join(paths.ROOT, 'build', 'checks'))
     ap.add_argument('-j', '--jobs', type=int, default=6)
@@ -116,10 +112,8 @@ def main():
     if args.no_build:
         note(('build', 'SKIP', '--no-build'))
     else:
-        for game, generated in (('aczero', args.zero_generated),
-                                ('ac5', args.ac5_generated)):
-            for diag in (False, True):
-                note(build(game, diag, os.path.abspath(generated), args))
+        for diag in (False, True):
+            note(build('aczero', diag, os.path.abspath(args.zero_generated), args))
     for path in scripts():
         note(check(path))
 

@@ -24,7 +24,7 @@ if packs.exists():
 exe = out / 'texpack_test.exe'
 src = root / 'runtime' / 'src'
 subprocess.run(['gcc', '-std=gnu2x', '-O1', '-fno-strict-aliasing', '-fwrapv',
-                '-Wall', '-Wextra', '-Wno-unused-parameter', '-DPS2_GAME_ACZERO=1',
+                '-Wall', '-Wextra', '-Wno-unused-parameter',
                 '-I' + str(root / 'runtime/include'), '-I' + str(root / 'third_party/xxhash'),
                 str(root / 'tools/texpack_test.c'), str(src / 'ps2_texrep.c'),
                 str(src / 'ps2_texhd.c'), str(src / 'ps2_texseen.c'),
@@ -37,7 +37,6 @@ store_packs = out / 'store_packs'
 if store_packs.exists():
     shutil.rmtree(store_packs)
 subprocess.run(['gcc', '-std=gnu2x', '-O1', '-fno-strict-aliasing', '-fwrapv',
-                '-DPS2_GAME_ACZERO=1',
                 '-I' + str(root / 'runtime/include'), '-I' + str(root / 'third_party/xxhash'),
                 '-I' + str(vulkan_include()), '-I' + str(src),
                 str(root / 'tools/texstore_test.c'), str(src / 'ps2_vk_texstore.c'),

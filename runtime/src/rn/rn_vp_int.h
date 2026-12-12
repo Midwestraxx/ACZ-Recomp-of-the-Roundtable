@@ -9,9 +9,9 @@
 
 #define VP_QW_MASK 0x3FFu
 
-/* A VU1 microprogram's address in the running game's .vutext: (AC5, AC Zero).
-   The listed programs are byte-identical in both executables. */
-#define VP_ADDR(ac5, zero) (PS2_GAME_AC5 ? (ac5) : (zero))
+/* A VU1 microprogram's address in the running game's .vutext.  The names in
+   rn_vp.c carry the AC5 address the program was first found at. */
+#define VP_ADDR(ac5, zero) (zero)
 
 typedef struct {
     ps2_vf vf[32];

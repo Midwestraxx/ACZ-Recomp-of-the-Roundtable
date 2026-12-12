@@ -242,19 +242,16 @@ void ps2_settings_defaults(ps2_settings *s) {
     s->fullscreen_type = PS2_WIN_BORDERLESS;
     s->window_w = 1280;
     s->window_h = 896;
-    s->aspect = PS2_ASPECT_STRETCH;
-    if (PS2_GAME_ACZERO) {
-        /* The game's own screen option starts at 16:9, and Auto presents the
-         * picture in whichever shape that option has. */
-        s->game_169 = 1;
-        s->aspect = PS2_ASPECT_AUTO;
-        /* Release defaults: Medium (2x, bilinear scaling), borderless
-         * fullscreen, normal debanding and the replay jet fix. */
-        ps2_settings_apply_preset(s, PS2_PRESET_MEDIUM);
-        s->window_mode = PS2_WIN_BORDERLESS;
-        s->deband = 1;
-        s->jet_replay_fix = 1;
-    }
+    /* The game's own screen option starts at 16:9, and Auto presents the
+     * picture in whichever shape that option has. */
+    s->game_169 = 1;
+    s->aspect = PS2_ASPECT_AUTO;
+    /* Release defaults: Medium (2x, bilinear scaling), borderless
+     * fullscreen, normal debanding and the replay jet fix. */
+    ps2_settings_apply_preset(s, PS2_PRESET_MEDIUM);
+    s->window_mode = PS2_WIN_BORDERLESS;
+    s->deband = 1;
+    s->jet_replay_fix = 1;
     s->aspect_custom = 16.0f / 9.0f;
     s->hud_layout = PS2_HUD_CENTERED;
     s->present_mode = PS2_PRESENT_MAILBOX;
@@ -317,7 +314,7 @@ static void sanitize(ps2_settings *s) {
     s->aspect = clampi(s->aspect, 0, 4);
     s->aspect_custom = clampf(s->aspect_custom, 0.5f, 4.0f);
     s->integer_scale = s->integer_scale != 0;
-    s->widescreen = PS2_GAME_AC5 && s->widescreen != 0;
+    s->widescreen = 0;  /* AC5's widescreen patch; kept so older settings files load */
     s->hud_layout = clampi(s->hud_layout, 0, 1);
     s->game_169 = s->game_169 != 0;
     s->game_169_declined = s->game_169_declined != 0;
@@ -692,39 +689,8 @@ void ps2_settings_touch(int dirty) {
 
 int ps2_settings_take_dirty(void) { return atomic_exchange(&cfg_dirty, 0); }
 
-static const u32 ws_addr[2]  = { 0x00440828u, 0x0044082Cu };
-static const u32 ws_patch[2] = { 0x43D638F3u, 0x43EB7385u };
-/* ps2_code_hash() of the two words as the game holds them.  Their values are
-   not kept here: they are read from memory the first time they match, and put
-   back from that copy. */
-#ifndef PS2_WS_ORIG_HASH
-#define PS2_WS_ORIG_HASH 0xD2DB76614F573A2DULL
-#endif
-static u32 ws_orig[2];
-static int ws_have_orig;
-
 void ps2_settings_apply_game_patches(void) {
-    static int logged = -1;
-    if (PS2_GAME_ACZERO) ps2_zero_aspect_field();
-    /* The widescreen patch below is two AC5 data words. */
-    if (!PS2_GAME_AC5 || !ps2_ram) return;
-    if (!ws_have_orig && ps2_code_hash(ws_addr[0], 2u) == PS2_WS_ORIG_HASH) {
-        ws_orig[0] = ps2_r32(ws_addr[0]);
-        ws_orig[1] = ps2_r32(ws_addr[1]);
-        ws_have_orig = 1;
-    }
-    for (int i = 0; ws_have_orig && i < 2; i++) {
-        u32 cur = ps2_r32(ws_addr[i]);
-        if (ps2_cfg.widescreen) {
-            if (cur == ws_orig[i]) ps2_w32(ws_addr[i], ws_patch[i]);
-        } else if (cur == ws_patch[i]) {
-            ps2_w32(ws_addr[i], ws_orig[i]);
-        }
-    }
-    if (logged != ps2_cfg.widescreen) {
-        logged = ps2_cfg.widescreen;
-        ps2_log("settings: widescreen patch %s", logged ? "on" : "off");
-    }
+    ps2_zero_aspect_field();
 }
 
 float ps2_pad_axis_value(int raw, int positive) {

@@ -3887,10 +3887,8 @@ static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
             seg_end = seg < rep_nmarks && rep_mark[seg] < rep_ndraws
                     ? rep_mark[seg] : rep_ndraws;
             ao_at = ao_mode() ? ao_find(seg_from, seg_end, &ao_color) : ~0u;
-#if PS2_GAME_ACZERO
             ao_fog_on = 0;
             if (ao_at != ~0u) ao_fog_sample(ao_at, ao_color, depth_view_auto);
-#endif
         }
         VkDescriptorSet set = white_set;
         VkRect2D sc;
@@ -5511,9 +5509,7 @@ static void rec_one(int topology, const ps2_vk_state *st,
                     const ps2_vk_vertex *v, int n, u32 flags, u32 depth_key) {
     vk_draw *d;
     int refl = 0;
-#if PS2_GAME_ACZERO
     refl = refl_classify(st, rec_ndraws == rec_field_start());
-#endif
     {   ps2_diag_tex used = { -1, NULL, 0, 0 };
         if (st->tme && !st->tex_rt && st->tex_index < ntextures) {
             used.index = (int)st->tex_index;
@@ -5524,10 +5520,8 @@ static void rec_one(int topology, const ps2_vk_state *st,
         ps2_diag_capture_draw(topology, st, v, n, depth_key, refl,
                               rec_ndraws == 0, &used);
     }
-#if PS2_GAME_ACZERO
     v = refl_apply(refl, v, n);
     if (!v) return;
-#endif
     if (st->tme && !st->tex_rt && st->tex_index < ntextures) {
         textures[st->tex_index].rec_seq = tex_rec_seq;
         if (!textures[st->tex_index].rgba && stat_tex_bad_draw++ < 4)

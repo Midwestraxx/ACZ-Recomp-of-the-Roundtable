@@ -162,8 +162,8 @@ Open an issue on this project's page with: your Windows version, GPU and driver,
 
 - `tools/ps2recomp/`, `tools/vurecomp/`, `tools/modkit/`: the recompiler, the VU1 recompiler and the archive reader (from the original project)
 - `runtime/`: everything that stands in for the console, the settings menu and the mod layer; `runtime/shaders/` are the GLSL shaders, compiled at build time
-- `config/`: the original project's AC5 tables; `config/zero/`: the tables for AC Zero (function boundaries, SDK symbols, overrides, hooks)
-- `tools/zero_analysis/`, `tools/port_symbols/`, `analysis/`: how the AC Zero tables were produced from the AC5 ones
+- `config/zero/`: the tables for AC Zero (function boundaries, SDK symbols, overrides, hooks); `config/ee_syscalls.json`: EE kernel call names
+- `tools/zero_analysis/`: analysis of the AC Zero executable. The AC Zero tables were first produced from the original project's AC5 ones
 - `tools/launcher/`: the double-click launcher; `scripts/`: build, play and capture helpers
 - `tools/debug/`: development helpers behind one entry point, `python tools/debug/dev.py --help`
 - `docs/`: the setup guide, texture pack guide, release notes and content audit

@@ -54,9 +54,6 @@ typedef struct ps2_pad_state {
 } ps2_pad_state;
 extern ps2_pad_state ps2_pad_host[PS2_PAD_PORTS];
 
-void ps2_dbc_report(u32 obj, u32 recv, int rsize);
-void ps2_stop_scene(int major, int minor, int frames);
-void ps2_stop_scene_check(unsigned major, unsigned minor);
 void ps2_pad_init(void);
 void ps2_pad_report(void);
 void ps2_pad_io_report(void);

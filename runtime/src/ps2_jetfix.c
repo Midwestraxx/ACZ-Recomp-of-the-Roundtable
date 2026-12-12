@@ -199,7 +199,7 @@ int ps2_jetfix_available(void) { return jf_hooked; }
  * They are attached whatever the setting says, so it can change while
  * playing. */
 void ps2_jetfix_attach(void) {
-    if (!PS2_GAME_ACZERO || !JF_SUPPORTED) return;
+    if (!JF_SUPPORTED) return;
     int n = 0;
     if (ps2_hook_init() == 0)
         for (int i = 0; i < JF_FUNCS; i++)

@@ -14,7 +14,6 @@ static int on_menu_set(ps2_ctx *ctx, void *user) {
 }
 
 void ps2_zero_aspect_attach(void) {
-    if (!PS2_GAME_ACZERO) return;
     if (ps2_hook_init() != 0
         || ps2_hook_before(ZERO_MENU_SET_ASPECT, on_menu_set, NULL, 0, "aspect") < 0)
         ps2_log("aspect: the game's menu is not watched (PS2_HOOK_ENTRIES=ON is needed)");

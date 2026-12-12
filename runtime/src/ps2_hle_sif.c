@@ -145,14 +145,12 @@ void hle_sceSifCallRpc(ps2_ctx *ctx) {
     }
 
     if ((mode & SIF_RPCM_NOWAIT) && endfn
-#if PS2_GAME_ACZERO
         /* Memory card requests must not finish at once.  AC Zero's file thread
          * outranks its main thread; if it never waits, results arrive before
          * the card manager has consumed the previous one and each is handled
          * one step late ("files are corrupted"). */
         && !(sid == 0x80000400u
              && ps2_kernel_defer_rpc_end(endfn, para, (u32)ctx->r[28].ud[0]))
-#endif
         ) {
         ps2_ctx sub = *ctx;
         sub.r[4].ud[0] = para;

@@ -17,9 +17,8 @@
  * register file -- through a context pointer that every hook receives.
  *
  * ADDRESSES ARE STABLE.  A guest address means the same thing in every build:
- * the executable it came from is pinned by SHA-256, so 0x0011DB30 is the same
- * function next year as today.  config/game_symbols.txt names the functions
- * the game's own debug messages identify, and symbol() looks names up.
+ * the executable it came from is pinned by SHA-256, so an address names the
+ * same function next year as today.  symbol() looks names up.
  *
  * WHICH THREAD.  Everything here except log() must happen on a thread that
  * holds the EE: in ac5_mod_main, a hook, or any callback below -- which is
@@ -162,8 +161,8 @@ struct ac5_api {
     int  (*on_field)(ac5_field_fn fn, void *user);
 
     /* -- names ------------------------------------------------------------
-     * The address of a named function, or 0.  Names come from the recompiler,
-     * config/game_symbols.txt and every enabled mod's symbols.txt. */
+     * The address of a named function, or 0.  Names come from the recompiler
+     * and every enabled mod's symbols.txt. */
     uint32_t (*symbol)(const char *name);
     const char *(*symbol_name)(uint32_t guest_addr);
 

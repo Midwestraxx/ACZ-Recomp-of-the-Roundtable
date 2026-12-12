@@ -228,7 +228,7 @@ static void replay_pass(u32 field_limit, pass_result *res) {
             if (!ok) break;
             p = len ? rb_payload(len) : NULL;
             if (len && !p) { ok = 0; break; }
-            rn_gs_intent(p, len);
+            (void)p;  /* native-renderer intents (AC5 builds): ignored */
             break;
         }
         case PS2_CAP_OP_VIFQW:
@@ -603,12 +603,6 @@ void ps2_modapi_field_tick(void) {}
 void ps2_modapi_input(ps2_pad_state *pads, int ports) { (void)pads; (void)ports; }
 
 void ps2_capture_report(const char *why) { (void)why; }
-int rn_taps_on;
-void rn_dma_attrib_slow(int ch, u32 tadr) { (void)ch; (void)tadr; }
-int rn_intents_pending;
-void rn_dma_transfer_slow(int ch, u32 madr, u32 qwc, int after) {
-    (void)ch; (void)madr; (void)qwc; (void)after;
-}
 unsigned ps2_vblank_budget(void) { return 0u; }
 
 /* ps2_jetfix.c hooks guest functions, and a replay runs none. */

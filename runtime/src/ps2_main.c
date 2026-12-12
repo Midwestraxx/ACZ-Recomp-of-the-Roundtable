@@ -199,9 +199,6 @@ void ps2_finish(const char *why) {
     ps2_mod_report();
     ps2_hook_report();
     ps2_jetfix_report();
-    rn_tap_report();
-    rn_intent_report();
-    rn_fixes_report();
     rn_report();
     ps2_lua_report();
     ps2_nufile_report();
@@ -438,7 +435,6 @@ int main(int argc, char **argv) {
     int want_video = 1, want_profile = 0, want_selftest = 0, want_vif_test = 0, want_vu_test = 0;
     int want_gs_test = 0, want_spu2_test = 0, want_hle_test = 0;
     int want_autoplay = 0, want_deint = 1;
-    int want_stop_scene[3] = { -1, -1, 90 }, have_stop_scene = 0;
     int want_hidden = 0;
     const char *cap_path = NULL;
     int cap_frames = -1, cap_level = -1;
@@ -496,24 +492,13 @@ int main(int argc, char **argv) {
             ps2_trace_show = (unsigned)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--vblanks") && i + 1 < argc)
             max_vblanks = (unsigned)strtoul(argv[++i], NULL, 0);
-        else if (!strcmp(argv[i], "--stop-scene") && i + 1 < argc) {
-            const char *a = argv[++i];
-            char *e;
-            long mj = strtol(a, &e, 10), mn = -1, fr = 90;
-            if (*e == '.') mn = strtol(e + 1, &e, 10);
-            if (*e == ':') fr = strtol(e + 1, &e, 10);
-            want_stop_scene[0] = (int)mj;
-            want_stop_scene[1] = (int)mn;
-            want_stop_scene[2] = (int)fr;
-            have_stop_scene = 1;
-        }
         else if (!strcmp(argv[i], "--help")) {
             printf("usage: %s [--data DIR] [--disc ISO-or-DIR]\n"
                    "          [--vblanks N] [--watchdog N] [--seconds S]\n"
                    "          [--novideo] [--hidden] [--verbose] [--profile]\n"
                    "          [--autoplay] [--selftest] [--gs-test] [--hle-test] [--spu2-test]\n"
                    "          [--ipu-test FILE.ipu [--ipu-frames N]]\n"
-                   "          [--no-deinterlace] [--stop-scene M.N[:frames]]\n"
+                   "          [--no-deinterlace]\n"
                    "          [--capture FILE] [--capture-seconds S |"
                    " --capture-frames N]\n"
                    "          [--capture-level dma|gs] [--capture-at FIELD]\n"
@@ -523,8 +508,6 @@ int main(int argc, char **argv) {
                    "                graphics machine, gs only the renderer.\n"
                    "                Replay it with gsreplay --loop 0 --bench.\n"
                    "  --vblanks 0   run until the window is closed (default)\n"
-                   "  --stop-scene  finish once the game has been in scene\n"
-                   "                state M.N for that many frames (90)\n"
                    "  --watchdog N  give up if no field is delivered for N seconds\n"
                    "                (0 never gives up)\n",
                    argv[0]);
@@ -574,7 +557,6 @@ int main(int argc, char **argv) {
         return ps2_hle_selftest(disc);
     }
     if (want_spu2_test) {
-        extern int ps2_nustream_file_selftest(const char *disc);
         extern int ps2_nusound_packet_selftest(void);
         extern int ps2_nusndstr_address_selftest(void);
         extern int ps2_nusndstr_fx_send_selftest(void);
@@ -582,7 +564,6 @@ int main(int argc, char **argv) {
         rc |= ps2_nusndstr_address_selftest();
         rc |= ps2_nusndstr_fx_send_selftest();
         rc |= ps2_nusound_packet_selftest();
-        if (disc) rc |= ps2_nustream_file_selftest(disc);
         return rc;
     }
     if (want_vif_test) return ps2_vif_selftest();
@@ -596,9 +577,6 @@ int main(int argc, char **argv) {
     ps2_pad_init();
     ps2_kernel_init();
     ps2_pad_autoplay(want_autoplay);
-    if (have_stop_scene)
-        ps2_stop_scene(want_stop_scene[0], want_stop_scene[1],
-                       want_stop_scene[2]);
     ps2_gs_deinterlace(!want_deint);
     if (cap_path || cap_frames >= 0 || cap_level >= 0 || cap_at >= 0) {
         ps2_mkdir_p("out");
@@ -609,10 +587,6 @@ int main(int argc, char **argv) {
     ps2_settings_load();   /* the graphics thread option is read here */
     ps2_gfxq_init();
     ps2_build_dispatch();
-    if (PS2_DEVENV("PS2_HOOK_TEST")) {
-        extern void ps2_hook_selftest_attach(void);
-        ps2_hook_selftest_attach();
-    }
     if (load_image(dir) != 0) return 1;
     ps2_mod_init();
     ps2_jetfix_attach();
@@ -620,11 +594,8 @@ int main(int argc, char **argv) {
     if (disc && ps2_vfs_open(disc) != 0)
         ps2_log("warning: no disc at '%s'; CDVD requests will fail", disc);
     ps2_mod_start();
-    rn_init();
     rn_dump_init();
     rn_vp_init();
-    rn_intent_init();
-    rn_fixes_init();
     if (want_selftest) {
         int bad;
         ps2_sif_hle_init();

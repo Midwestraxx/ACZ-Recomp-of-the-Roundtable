@@ -197,12 +197,10 @@ static int operation(u32 f,u32 s,int ssize) {
         u8 info[192]={0}; wr32(info,2); wr32(info+4,8192-used_clusters(c)); wr32(info+144,c->formatted);
         to_guest(a,info,sizeof info);
         if(!c->formatted) return -2;
-#if PS2_GAME_ACZERO
         /* sceMcGetInfo returns -1 the first time it sees a formatted card and
          * 0 afterwards. AC Zero's poller (002F51B8) only treats a card as newly
          * inserted when it has seen a non-zero result. */
         if(!c->reported) { c->reported=1; return -1; }
-#endif
         return 0;
     }
     if(f==16||f==17) {

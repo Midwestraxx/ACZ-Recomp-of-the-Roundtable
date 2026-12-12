@@ -477,13 +477,6 @@ void rn_census_report(const char *why) {
 
 void rn_report(void) {
     const char *path = PS2_DEVENV("PS2_RENDER_MAP");
-    rn_sun_report();
-    rn_sky_report();
-    rn_tri3d_report();
-    rn_billboard_report();
-    rn_worldtri_report();
-    rn_2d_report();
-    rn_screen_report();
     rn_vp_report();
     if (!rn_census_on) return;
     ps2_log("---- render map: %u emitters, %llu frames ----",

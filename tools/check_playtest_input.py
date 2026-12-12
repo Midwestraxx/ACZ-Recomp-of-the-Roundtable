@@ -2,25 +2,13 @@ from pathlib import Path
 import re
 root=Path(__file__).resolve().parents[1]
 s=(root/'runtime/src/ps2_hle_pad.c').read_text()
-body=s[s.index('void ps2_dbc_report('):]
-expr={int(i):e.strip() for i,e in re.findall(r'out\[(\d)\]\s*=\s*([^;]+);',body)}
-def axis(neg,pos):return max(0,min(255,128+int((pos-neg)/2)))
-def decode(v):return min(255,2*(128-v)) if v<128 else min(255,2*(v-128))
-expected={'l1':6,'l2':7,'r1':17,'r2':18,'sqr':14,'tri':15}
-for pressed,want in expected.items():
- values=dict.fromkeys(expected,0);values[pressed]=255
- out={j:eval(expr[j],{'__builtins__':{},'dbc_axis':axis},values) for j in (2,3,6,7)}
- abstract={7 if out[2]<128 else 18:decode(out[2]),6 if out[3]<128 else 17:decode(out[3]),15:out[6],14:out[7]}
- held={i for i,p in abstract.items() if p>=32}
- assert held=={want},(pressed,held,want)
- print(pressed,'->',want,'PASS')
 iso=(root/'runtime/src/ps2_vfs.c').read_text()
 assert '_fseeki64(fp, (long long)off, SEEK_SET)' in iso
 assert not re.search(r'\bfseek\(',iso)
 assert 'seek64(image_fp, (u64)lsn * SECTOR)' in iso
 assert 'seek64(image_fp, n->image_off + pos)' in iso
 print('ISO offsets stay 64-bit at seek call sites: PASS')
-assert 'cached = PAD_PATH_LIBPAD2;' in s
+assert 'PAD_PATH_' not in s   # libpad2 is the only input path (the DBCMAN report was AC5's)
 assert 'if (buf) ps2_w8(buf, 3);' in s
 assert 'd[14] = (buttons >> PAD_L1) & 1 ? ((st->buttons >> PAD_L1) & 1 ? st->l1 : 255) : 0;' in s
 assert 'd[15] = (buttons >> PAD_R1) & 1 ? ((st->buttons >> PAD_R1) & 1 ? st->r1 : 255) : 0;' in s

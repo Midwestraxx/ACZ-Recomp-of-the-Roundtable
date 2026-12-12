@@ -414,37 +414,6 @@ void game_169_control() {
                         on && ps2_cfg.game_169_declined ? " (4:3 picked in the game)" : "");
 }
 
-void widescreen_control() {
-    if (!PS2_GAME_AC5) {
-        game_169_control();
-        return;
-    }
-    bool ws = ps2_cfg.widescreen != 0;
-    if (ImGui::Checkbox("Widescreen (16:9)", &ws)) {
-        ps2_cfg.widescreen = ws;
-        if (ws && ps2_cfg.aspect == PS2_ASPECT_4_3) ps2_cfg.aspect = PS2_ASPECT_AUTO;
-        changed(0);
-    }
-    help("Applies the 16:9 patch from PCSX2's patch database (by nemesis2000) to the game's "
-         "own camera, so the 3D view really is wider instead of stretched. Use Auto or 16:9 "
-         "aspect with it.");
-    if (ws) {
-        static const char *const HUD_LAYOUTS[] = { "Stretched with the picture",
-                                                   "4:3 in the centre" };
-        if (ImGui::Combo("HUD layout", &ps2_cfg.hud_layout, HUD_LAYOUTS, 2)) changed(0);
-        help("The game's HUD is laid out for 4:3. Centred draws the screen-fixed parts -- "
-             "tapes, readouts, radar, captions -- at their own proportions in the middle of "
-             "the screen; markers placed on things in the world stay on them. Needs the "
-             "native 2D layer.");
-    }
-    if (ws && ps2_cfg.aspect == PS2_ASPECT_STRETCH && g_window) {
-        int w = 0, h = 0;
-        SDL_GetWindowSizeInPixels(g_window, &w, &h);
-        if (h > 0 && std::fabs((float)w / (float)h - 16.0f / 9.0f) > 0.05f)
-            ImGui::TextColored(WARN, "This window is not 16:9, so Stretch distorts the picture. Pick Auto.");
-    }
-}
-
 const char *const PRESENT_MODES[] = {
     "Mailbox - low latency, no tearing", "VSync (FIFO)",
     "Immediate - tearing, lowest latency", "Adaptive VSync (FIFO relaxed)",
@@ -543,7 +512,6 @@ void internal_res_control() {
 }
 
 void ao_controls() {
-#if PS2_GAME_ACZERO
     static const char *const AO[] = { "Off", "On", "Shading only (to check it)" };
     if (ImGui::Combo("Ambient occlusion", &ps2_cfg.ao, AO, 3)) changed(0);
     help("Experimental. Darkens creases in the 3D scene, such as terrain folds. "
@@ -563,7 +531,6 @@ void ao_controls() {
         changed(0);
     help("Brightens the lamps the game mirrors in the hangar floor. 1.00x is the "
          "game's own look.");
-#endif
 }
 
 void layout_control() {
@@ -612,7 +579,7 @@ void tab_quick() {
     ImGui::SeparatorText("Display");
     resolution_controls();
     aspect_controls();
-    widescreen_control();
+    game_169_control();
     present_controls();
     bool fps = ps2_cfg.show_fps != 0;
     if (ImGui::Checkbox("Show FPS counter", &fps)) { ps2_cfg.show_fps = fps; changed(0); }
@@ -649,7 +616,7 @@ void tab_display() {
 
     ImGui::SeparatorText("Picture");
     aspect_controls();
-    widescreen_control();
+    game_169_control();
     bool is = ps2_cfg.integer_scale != 0;
     if (ImGui::Checkbox("Integer scaling", &is)) { ps2_cfg.integer_scale = is; changed(0); }
     help("Scale only by whole multiples of the game's 448 lines, leaving a border instead of "
@@ -1234,7 +1201,6 @@ void tab_trial() {
                 "do not expect a higher frame rate. A check mode found no differences on the "
                 "routes tested. Other missions are untested; a mistake would show as an "
                 "out-of-date texture.");
-#if PS2_GAME_ACZERO
     ImGui::SeparatorText("Game (trial)");
     bool jet_ok = ps2_jetfix_available() != 0;
     ImGui::BeginDisabled(!jet_ok);
@@ -1249,7 +1215,6 @@ void tab_trial() {
     ImGui::EndDisabled();
     if (!jet_ok)
         ImGui::TextDisabled("  not available in this build");
-#endif
 }
 
 void draw_menu() {

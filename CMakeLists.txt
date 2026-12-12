@@ -16,15 +16,11 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O2")
 
 option(PS2_DIAG "developer build: diagnostic tools and switches" OFF)
 
-# Which game the runtime is built for.  The generated code must come from the
-# same executable.  It names the program (ac5 or aczero) and, for AC Zero,
-# defines PS2_GAME_ACZERO=1 (see runtime/include/ps2_game.h).
-set(PS2_GAME "ac5" CACHE STRING "game to build: ac5 or aczero")
-set_property(CACHE PS2_GAME PROPERTY STRINGS ac5 aczero)
-if(PS2_GAME STREQUAL "aczero")
-  add_compile_definitions(PS2_GAME_ACZERO=1)
-elseif(NOT PS2_GAME STREQUAL "ac5")
-  message(FATAL_ERROR "PS2_GAME must be ac5 or aczero, not '${PS2_GAME}'")
+# The runtime builds Ace Combat Zero only (runtime/include/ps2_game.h); the
+# program is named after it.  -DPS2_GAME=aczero is still accepted.
+set(PS2_GAME "aczero" CACHE STRING "game to build: aczero")
+if(NOT PS2_GAME STREQUAL "aczero")
+  message(FATAL_ERROR "this runtime builds Ace Combat Zero only (PS2_GAME=aczero), not '${PS2_GAME}'")
 endif()
 
 find_package(Threads REQUIRED)
@@ -33,7 +29,7 @@ find_package(Vulkan REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL3 REQUIRED sdl3)
 
-set(PS2_GENERATED_DIR "generated" CACHE STRING
+set(PS2_GENERATED_DIR "generated-zero" CACHE STRING
     "recompiler output directory, absolute or relative to the source tree")
 get_filename_component(GEN_DIR "${PS2_GENERATED_DIR}" ABSOLUTE
                        BASE_DIR "${CMAKE_SOURCE_DIR}")
@@ -46,8 +42,8 @@ list(APPEND GENERATED_SOURCES
 
 if(NOT GENERATED_SOURCES)
   message(FATAL_ERROR
-    "No generated sources. Run:\n"
-    "  python -m ps2recomp <elf> -o generated --ida-db config/ida_db.json")
+    "No generated sources in ${GEN_DIR}. Run Setup-ACZero.bat, or\n"
+    "  powershell -File scripts\\build_zero.ps1 -Elf C:\\path\\to\\SLUS_213.46")
 endif()
 
 set(RUNTIME_SOURCES
@@ -99,18 +95,8 @@ set(RUNTIME_SOURCES
     runtime/src/ps2_wic.c
     runtime/src/ps2_ui.cpp
     runtime/src/rn/rn_census.c
-    runtime/src/rn/rn_2d.c
     runtime/src/rn/rn_dump.c
     runtime/src/rn/rn_vp.c
-    runtime/src/rn/rn_intent.c
-    runtime/src/rn/rn_fixes.c
-    runtime/src/rn/rn_sun.c
-    runtime/src/rn/rn_sky.c
-    runtime/src/rn/rn_tri3d.c
-    runtime/src/rn/rn_billboard.c
-    runtime/src/rn/rn_worldtri.c
-    runtime/src/rn/rn_screen.c
-    runtime/src/rn/rn_tap.c
     runtime/src/ps2_main.c)
 
 # Developer tools.
@@ -193,10 +179,7 @@ list(REMOVE_ITEM REPLAY_SOURCES runtime/src/ps2_main.c
                                 runtime/src/ps2_aspect.c
                                 runtime/src/ps2_jetfix.c
                                 runtime/src/ps2_patch.c
-                                runtime/src/ps2_params.c
-                                runtime/src/rn/rn_intent.c
-                                runtime/src/rn/rn_fixes.c
-                                runtime/src/rn/rn_tap.c)
+                                runtime/src/ps2_params.c)
 list(APPEND REPLAY_SOURCES runtime/src/ps2_replay.c)
 
 add_executable(gsreplay ${REPLAY_SOURCES})

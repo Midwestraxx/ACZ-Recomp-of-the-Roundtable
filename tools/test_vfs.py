@@ -1,9 +1,8 @@
 """Tests for runtime/src/ps2_vfs.c.
 
-Runs on whatever is there: a synthetic flat archive always; AC5 if AC5_DISC
-(or paths.DISC) gives an extracted tree and/or its .iso; AC Zero if ZERO_DISC
-gives either.  VFS_TEST_OUT moves the output directory, which can grow to about
-100 MB.  AC5_DISC and ZERO_DISC may name the .iso itself.
+Runs on whatever is there: a synthetic flat archive always; AC Zero if ZERO_DISC
+gives an extracted tree and/or its .iso.  VFS_TEST_OUT moves the output
+directory, which can grow to about 100 MB.
 """
 from pathlib import Path
 import os
@@ -21,11 +20,6 @@ root = Path(paths.ROOT)
 out = Path(os.environ.get('VFS_TEST_OUT') or root / 'out' / 'vfs_test')
 out.mkdir(parents=True, exist_ok=True)
 exe = out / 'vfs_test.exe'
-# AC5's DATA.PAC name list is made from the user's own disc and is not in the
-# repository: python -m modkit.export_names --disc DIR --names datapack.bin
-# -o config/pac_names.txt
-names = Path(os.environ.get('PS2_MOD_NAMES') or root / 'config' / 'pac_names.txt')
-
 subprocess.run(['gcc', '-std=gnu2x', '-O2', '-fno-strict-aliasing', '-fwrapv',
                 '-Wall', '-Wextra', '-Wno-unused-parameter',
                 '-I' + str(root / 'runtime/include'),
@@ -33,9 +27,7 @@ subprocess.run(['gcc', '-std=gnu2x', '-O2', '-fno-strict-aliasing', '-fwrapv',
                 str(root / 'runtime/src/ps2_vfs.c'),
                 '-o', str(exe)], check=True)
 
-ac5_env = dict(os.environ, PS2_MOD_NAMES=str(names))
-# No PS2_MOD_NAMES, and run from the repo, where AC5's config/pac_names.txt may
-# be: a flat archive must not pick it up.
+# No PS2_MOD_NAMES: a flat archive must not pick up a name list.
 flat_env = {k: v for k, v in os.environ.items() if k != 'PS2_MOD_NAMES'}
 
 
@@ -253,57 +245,4 @@ for src in zero:
 if not zero:
     print('AC Zero: skipped (set ZERO_DISC to the .iso or an extracted tree)')
 
-
-# ---- the AC5 form ----
-
-ac5 = sources(paths.DISC)
-if not ac5:
-    print('AC5: skipped (no disc at %s; set AC5_DISC)' % paths.DISC)
-    print('vfs: all checks passed (AC5 not run)')
-    raise SystemExit(0)
-if not names.is_file():
-    print('AC5: skipped (no name list at %s; make it with python -m '
-          'modkit.export_names --disc DIR --names datapack.bin -o %s)'
-          % (names, names))
-    print('vfs: all checks passed (AC5 not run)')
-    raise SystemExit(0)
-
-work = out / 'work'
-work.mkdir(parents=True, exist_ok=True)
-for src in ac5:
-    print('---- AC5: %s ----' % src.name)
-    run(ac5_env, 'identity', src)
-
-files = {
-    'noise_a.bin': pattern(1, 12400),
-    'noise_hi.bin': pattern(2, 9001),
-    'noise_lo.bin': pattern(3, 100),
-    'wad.bin': pattern(4, 1001),
-    'light_c.bin': pattern(5, 4096),
-    'light_s.bin': pattern(6, 777),
-    'index3.bin': pattern(7, 33),
-    'bgm.bin': pattern(8, 4096 + 5),
-    'new.bin': pattern(9, 64),
-    'dummy16.bin': pattern(10, 16),
-}
-for name, data in files.items():
-    (work / name).write_bytes(data)
-run(ac5_env, 'cat', ac5[0], 'BIN/DATA.TBL', work / 'tbl.bin')
-
-light = [line.split()[0] for line in names.read_text().splitlines()
-         if line.endswith(' mistitle/backlight.gim')]
-for src in ac5:
-    run(ac5_env, 'mods', src, work, light[3])
-
-if len(ac5) == 2:
-    probe = ['BIN/DATA.TBL', 'BIN/DATA.PAC', 'BIN/US/BGM.PAC', 'SYSTEM.CNF',
-             'SLUS_208.51']
-    a = run(ac5_env, 'digest', ac5[0], *probe)
-    b = run(ac5_env, 'digest', ac5[1], *probe)
-    if a != b:
-        raise SystemExit('the .iso and the extracted tree read differently')
-    print('digest: .iso and tree agree on %d files and %d members'
-          % (len(probe), a.count('member ')))
-else:
-    print('digest: only one AC5 source, image/tree comparison skipped')
 print('vfs: all checks passed')

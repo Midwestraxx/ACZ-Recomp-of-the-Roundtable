@@ -135,7 +135,6 @@ void ps2_cap_vif_reset(int ch, u32 val);
 void ps2_cap_vif_clear(int ch);
 void ps2_cap_mmio(u32 addr, u32 val);
 void ps2_cap_tag(u32 kind, u32 a, u32 b);
-void ps2_cap_intent(const u8 *rec, u32 len);
 
 void ps2_mkdir_p(const char *path);
 
