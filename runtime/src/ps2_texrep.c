@@ -67,6 +67,7 @@ typedef struct {
     u32 rank, order;         /* folder priority; lower wins */
     u16 pack;
     u8 alpha;                /* ALPHA_* */
+    u8 variant;              /* 1: from the pack's layout-modern folder */
     u8 *rgba;                /* same-size files: loaded on first use, alpha scaled */
     u32 w, h;                /* the file's size, read from its header on first use */
     int size_state;          /* 0 not read, 1 known, -1 unreadable */
@@ -169,7 +170,22 @@ static int entry_cmp(const void *a, const void *b) {
     if (c) return c;
     if (x->rank != y->rank) return x->rank < y->rank ? -1 : 1;
     if (x->order != y->order) return x->order < y->order ? -1 : 1;
+    if (x->variant != y->variant) return x->variant ? -1 : 1;   /* the variant wins */
     return strcmp(x->path, y->path);
+}
+
+/* A pack may hold a "layout-modern" folder (anywhere inside it): its files are
+ * used only while the Modern controller layout is picked, and then win over
+ * the pack's own files of the same name.  It is how a button-prompt pack shows
+ * the swapped buttons; picking the layout rescans the packs. */
+#define LAYOUT_MODERN_DIR "layout-modern"
+static int in_layout_modern(const char *rel) {
+    size_t n = strlen(LAYOUT_MODERN_DIR);
+    for (const char *p = rel; *p; p++)
+        if ((p == rel || p[-1] == '/' || p[-1] == '\\')
+            && !SDL_strncasecmp(p, LAYOUT_MODERN_DIR, n) && (p[n] == '/' || p[n] == '\\'))
+            return 1;
+    return 0;
 }
 
 static int tile_cmp(const void *a, const void *b) {
@@ -850,11 +866,14 @@ static texindex *build(const char *dir, const texindex *prev, int heads) {
     }
 
     /* The names of the packs switched on. */
+    const int modern = ps2_cfg.pad_layout == PS2_LAYOUT_MODERN;
     ix->entries = (entry *)calloc((size_t)ix->nfiles + 1u, sizeof *ix->entries);
     ix->tiles = (entry *)calloc((size_t)ix->nfiles + 1u, sizeof *ix->tiles);
     for (u32 i = 0; ix->entries && ix->tiles && i < ix->nfiles; i++) {
         const filerec *f = &ix->files[i];
         if (f->pack >= ix->npacks || !ix->packs[f->pack].info.enabled) continue;
+        const int variant = in_layout_modern(f->rel);
+        if (variant && !modern) continue;
         const pack *pk = &ix->packs[f->pack];
         entry *e;
         if (f->kind == K_TERRAIN) e = &ix->tiles[ix->ntiles++];
@@ -869,6 +888,7 @@ static texindex *build(const char *dir, const texindex *prev, int heads) {
         e->rank = pk->rank;
         e->order = pk->order;
         e->pack = f->pack;
+        e->variant = (u8)variant;
         if (f->head > 0) {                       /* known: no need to read again */
             e->w = f->w;
             e->h = f->h;
@@ -922,7 +942,7 @@ static texindex *build(const char *dir, const texindex *prev, int heads) {
     for (u32 i = 0; ix->keys && i < ix->nentries; i++) ix->keys[ix->nkeys++] = ix->entries[i].key;
     for (u32 i = 0; ix->keys && i < ix->ntiles; i++) ix->keys[ix->nkeys++] = ix->tiles[i].key;
     if (ix->nkeys) qsort(ix->keys, ix->nkeys, sizeof *ix->keys, u64_cmp);
-    ix->config = 0x5EED;
+    ix->config = 0x5EED ^ (u64)modern;
     for (u32 p = 0; p < ix->npacks; p++) {
         const pack *pk = &ix->packs[p];
         ix->config = (ix->config ^ fnv32(pk->info.name)) * 0x100000001B3ull;

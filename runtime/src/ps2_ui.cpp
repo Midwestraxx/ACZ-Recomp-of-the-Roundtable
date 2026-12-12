@@ -40,6 +40,11 @@ Sint16 g_cap_base[SDL_GAMEPAD_AXIS_COUNT];
 enum { TAB_NONE = -1, TAB_KEYBOARD = 4, TAB_CONTROLLER = 5, TAB_ANALOG = 6 };
 int g_want_tab = TAB_NONE;
 
+/* The mouse pointer hides over the game window after this long without
+ * mouse use, while no menu is open. */
+const Uint64 CURSOR_IDLE_MS = 2000;
+Uint64 g_mouse_used;
+
 const ImVec4 ACCENT(0.40f, 0.86f, 0.50f, 1.0f);
 const ImVec4 WARN(1.00f, 0.76f, 0.32f, 1.0f);
 
@@ -560,6 +565,24 @@ void ao_controls() {
 #endif
 }
 
+void layout_control() {
+    static const char *const LAYOUTS[] = { "Classic (PS2)", "Modern" };
+    int layout = ps2_cfg.pad_layout;
+    if (ImGui::Combo("Controller layout", &layout, LAYOUTS, 2)) {
+        ps2_settings_set_pad_layout(&ps2_cfg, layout);
+        changed(0);
+        /* packs with a layout-modern folder show the swapped prompts */
+        if (ps2_cfg.texture_replacements) ps2_texpack_rescan();
+    }
+    help("Classic keeps the PS2 layout: L1/R1 on the bumpers, L2/R2 on the triggers, "
+         "Square on X (West) and Select on View/Back. Modern swaps L1 with L2, R1 with R2 "
+         "and Square with Select, so the triggers do the L1/R1 jobs (with analog throttle) "
+         "and the bumpers do L2/R2. It swaps whatever the bindings below are, so custom "
+         "bindings are kept, just swapped. Button-prompt texture packs with a "
+         "layout-modern folder switch to their swapped icons; the game's own prompts "
+         "still show the PS2 buttons.");
+}
+
 void tab_quick() {
     ImGuiStyle &st = ImGui::GetStyle();
     ImGui::SeparatorText("Graphics quality");
@@ -595,6 +618,7 @@ void tab_quick() {
     ao_controls();
 
     ImGui::SeparatorText("Controls");
+    layout_control();
     if (ImGui::Button("Keyboard bindings")) g_want_tab = TAB_KEYBOARD;
     ImGui::SameLine();
     if (ImGui::Button("Controller bindings")) g_want_tab = TAB_CONTROLLER;
@@ -756,6 +780,17 @@ void tab_keyboard() {
     ImGui::TextWrapped("Click a binding, then press the key you want. Esc cancels; Backspace or a "
                        "right-click clears it. Each key drives one action, so binding a key "
                        "again moves it here.");
+    ImGui::TextDisabled("Always on: F4 menu, F11 or Alt+Enter fullscreen, F12 screenshot, Esc quit.");
+    bool dbg = ps2_cfg.debug_hotkeys != 0;
+    if (ImGui::Checkbox("Debugging keys (F6-F10)", &dbg)) {
+        ps2_cfg.debug_hotkeys = dbg;
+        changed(0);
+    }
+    help("For reporting graphics problems; leave off for play. F6 starts and stops a "
+         "graphics recording (large files), F7 logs the next frame's draws, F8 saves the "
+         "machine state, F9 captures one frame's graphics data, F10 switches debug "
+         "counters. The files go to the game's folder and hold game data: do not share "
+         "them publicly.");
     if (ImGui::Button("Reset keyboard to defaults")) {
         ps2_settings_default_bindings(&ps2_cfg, 1, 0);
         changed(0);
@@ -780,6 +815,7 @@ void tab_controller() {
         ImGui::EndCombo();
     }
     SDL_free(ids);
+    layout_control();
     bool block = ps2_cfg.block_input_in_menu != 0;
     if (ImGui::Checkbox("Hold the game's controls while this menu is open", &block)) {
         ps2_cfg.block_input_in_menu = block;
@@ -788,7 +824,11 @@ void tab_controller() {
     ImGui::TextWrapped("Click a binding, then press a button, or push a stick or trigger in the "
                        "direction you want. Esc cancels; Backspace or a right-click clears it.");
     if (ImGui::Button("Reset controller to defaults")) {
+        /* the defaults of the layout picked above */
+        int layout = ps2_cfg.pad_layout;
         ps2_settings_default_bindings(&ps2_cfg, 0, 1);
+        ps2_cfg.pad_layout = PS2_LAYOUT_CLASSIC;
+        ps2_settings_set_pad_layout(&ps2_cfg, layout);
         changed(0);
     }
     binding_table(true);
@@ -1144,7 +1184,7 @@ void trial_check(const char *label, int which, int *value, const char *text) {
 
 void tab_trial() {
     ImGui::SeparatorText("Speed (trial)");
-    ImGui::TextWrapped("Newer changes, all off to begin with. They can be switched while "
+    ImGui::TextWrapped("Newer changes, off to begin with (the replay jet fix is on). They can be switched while "
                        "playing; each change is written to the log with the time.");
     trial_check("Smaller transparency copies", PS2_X_DATE, &ps2_cfg.small_date_copies,
                 "Some see-through effects copy the picture many times a frame. This copies only "
@@ -1159,26 +1199,17 @@ void tab_trial() {
                 "routes tested. Other missions are untested; a mistake would show as an "
                 "out-of-date texture.");
 #if PS2_GAME_ACZERO
-    ImGui::SeparatorText("Picture (trial)");
-    trial_check("Fix black edges around trees (ambient occlusion)", PS2_X_AOHALO,
-                &ps2_cfg.ao_halo_fix,
-                "Removes most of the dark rings beside trees and similar objects. It also "
-                "removes some shading you may want, for example where things meet the hangar "
-                "floor, and makes shaded creases narrower. May cost a little graphics time. "
-                "Judged by eye in one mission only.");
-    if (ps2_cfg.ao == 0)
-        ImGui::TextDisabled("  does nothing while ambient occlusion is off (Post-processing tab)");
     ImGui::SeparatorText("Game (trial)");
     bool jet_ok = ps2_jetfix_available() != 0;
     ImGui::BeginDisabled(!jet_ok);
-    trial_check("Fix jet jumping in replays (experimental)", PS2_X_JETFIX,
+    trial_check("Fix jet jumping in replays", PS2_X_JETFIX,
                 &ps2_cfg.jet_replay_fix,
                 "In a replay a jet can suddenly snap to a wrong heading for a few frames. In "
                 "the one replay tested this stops it, by letting two of the game's rotation "
                 "calculations round numbers more as the PS2 does. Other replays and missions "
                 "are untested, and other causes of jumping are not covered. The game also uses "
                 "these calculations outside replays, where their results change very "
-                "slightly.");
+                "slightly. On by default.");
     ImGui::EndDisabled();
     if (!jet_ok)
         ImGui::TextDisabled("  not available in this build");
@@ -1218,7 +1249,7 @@ void draw_menu() {
             ImGui::EndTabBar();
         }
         ImGui::Separator();
-        ImGui::TextDisabled("F4 or Esc closes  |  F11 or Alt+Enter toggles fullscreen  |  %s",
+        ImGui::TextDisabled("F4 or Esc closes  |  F11 or Alt+Enter toggles fullscreen  |  F12 screenshot  |  %s",
                             ps2_settings_path());
     }
     ImGui::End();
@@ -1231,6 +1262,7 @@ void shown_changed() {
     ImGuiIO &io = ImGui::GetIO();
     io.ClearEventsQueue();
     io.ClearInputKeys();
+    g_mouse_used = SDL_GetTicks();
     if (shown()) {
         io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
         SDL_ShowCursor();
@@ -1342,6 +1374,11 @@ void ps2_ui_shutdown(void) {
     g_quit_ask = false;
 }
 
+void ps2_ui_cursor_idle(void) {
+    if (!g_init || shown() || !SDL_CursorVisible()) return;
+    if (SDL_GetTicks() - g_mouse_used >= CURSOR_IDLE_MS) SDL_HideCursor();
+}
+
 int ps2_ui_visible(void) { return g_init && g_visible; }
 
 void ps2_ui_set_visible(int on) {
@@ -1358,6 +1395,11 @@ int ps2_ui_blocks_game_input(void) {
 
 int ps2_ui_event(const SDL_Event *e) {
     if (!g_init) return 0;
+    if (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN
+        || e->type == SDL_EVENT_MOUSE_WHEEL) {
+        g_mouse_used = SDL_GetTicks();
+        if (!SDL_CursorVisible()) SDL_ShowCursor();
+    }
     if (e->type == SDL_EVENT_KEY_DOWN && e->key.key == SDLK_F4 && !e->key.repeat) {
         ps2_ui_set_visible(!g_visible);
         return 1;

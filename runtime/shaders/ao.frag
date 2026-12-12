@@ -10,10 +10,9 @@ layout(set = 0, binding = 0) uniform sampler2D depth_tex;
 layout(location = 0) out vec4 out_color;
 layout(push_constant) uniform PC {
     vec4 region;   // x, y, width, height in pixels of this target
-    vec4 params;   // radius px, strength, range (negative: halo fix), bias
+    vec4 params;   // radius px, strength, range, bias
     vec4 mode;     // fog full, fade far depth, fade near depth, most darkening
     uvec4 fog;     // 16 bytes: the game's fog factor, far to near (see below)
-    vec4 test;     // x: PS2_AO_COMPARE (ps2_video.c), 0 in normal use
 } pc;
 
 // How much occlusion survives the game's distance fog at this depth.  The
@@ -36,21 +35,8 @@ float at(vec2 p) {
     return texelFetch(depth_tex, ivec2(q), 0).r;
 }
 
-// PS2_AO_HALO_FIX.  Is each side of a mirrored pair one
-// straight run?  On a plane, or a crease through p, the change over the whole
-// offset is twice the change over half of it.  A one-sided step breaks that by
-// the whole jump, as much as the pair's hollow is made of.  The mismatch is
-// therefore judged against |r0 + r1|; half a bias of it is let through for
-// depth rounding.
-float unbroken(float dc, float r0, float r1, float h0, float h1) {
-    float q0 = (h0 - dc) / dc, q1 = (h1 - dc) / dc;
-    float broken = abs(r0 - 2.0 * q0) + abs(r1 - 2.0 * q1);
-    float q = max(broken - 0.5 * pc.params.w, 0.0) / max(abs(r0 + r1), 1e-6);
-    return 1.0 - smoothstep(0.4, 0.75, q);
-}
-
 // How hollow the neighbourhood of p is, 0..1.
-float creases(vec2 p, float dc, bool halo_fix) {
+float creases(vec2 p, float dc) {
     float range = abs(pc.params.z);
     float occ = 0.0, count = 0.0;
     for (int ring = 0; ring < 3; ring++) {
@@ -58,8 +44,7 @@ float creases(vec2 p, float dc, bool halo_fix) {
         for (int k = 0; k < 8; k++) {
             float a = (float(k) + 0.33 * float(ring)) * 3.14159265 / 8.0;
             vec2 v = vec2(cos(a), sin(a)) * radius;
-            // The fix needs an exact half-way texel: even offsets.
-            vec2 o = halo_fix ? 2.0 * floor(0.5 * v + 0.5) : floor(v + 0.5);
+            vec2 o = floor(v + 0.5);
             float d0 = at(p + o), d1 = at(p - o);
             count += 1.0;
             if (d0 <= 0.0 || d1 <= 0.0) continue;
@@ -71,9 +56,6 @@ float creases(vec2 p, float dc, bool halo_fix) {
             // A soft knee instead of a hard clamp: shallow folds between
             // the game's large polygons stay faint.
             float x = max(hollow - pc.params.w, 0.0) * pc.params.y;
-            // The two extra fetches only where the pair would shade.
-            if (halo_fix && x > 0.0 && keep > 0.0)
-                keep *= unbroken(dc, r0, r1, at(p + 0.5 * o), at(p - 0.5 * o));
             occ += x * x / (x * x + 0.5) * keep;
         }
     }
@@ -94,17 +76,7 @@ void main() {
     float dc = at(p);
     vec3 f = vec3(1.0);
     if (dc > 0.0) {                          // 0 is sky: nothing drawn
-        bool halo_fix = pc.params.z < 0.0;
-        if (pc.test.x == 1.0) {              // old, fix, old with fog 1.0
-            float old = creases(p, dc, false);
-            f = vec3(shade(old, dc, pc.mode.x),
-                     shade(creases(p, dc, true), dc, pc.mode.x),
-                     shade(old, dc, pc.mode.x > 0.0 ? 1.0 : 0.0));
-        } else {
-            if (pc.test.x == 2.0)            // split view
-                halo_fix = p.x >= pc.region.x + 0.5 * pc.region.z;
-            f = vec3(shade(creases(p, dc, halo_fix), dc, pc.mode.x));
-        }
+        f = vec3(shade(creases(p, dc), dc, pc.mode.x));
     }
     out_color = vec4(f, 1.0);
 }

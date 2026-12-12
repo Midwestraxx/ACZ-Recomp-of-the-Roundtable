@@ -12,16 +12,25 @@ Run it from a PowerShell terminal in a checkout of this repository. It needs
 only Python 3 (standard library). Add `--dry-run` first to see what it would do:
 it checks your tools and reads the disc, but writes nothing.
 
+**One-click alternative:** `Setup-ACZero.bat` (repository root) runs
+`tools\setup\setup_windows.ps1`, which checks for every tool in the table below,
+offers to install each missing one with winget (it asks first; `-Yes` skips the
+questions), asks for the ISO and then runs `setup_aczero.py`. Options:
+`-Iso <path>`, `-Jobs N`, `-Yes`, `-DryRun`. It installs MSYS2 to `C:\msys64`
+(or `MSYS2_ROOT`), the Vulkan SDK (administrator prompt) and Python 3.13 if
+missing.
+
 ## What you need installed first
 
-The script never downloads or installs anything. If something is missing, it
+`setup_aczero.py` itself never downloads or installs anything (only
+`Setup-ACZero.bat` offers to). If something is missing, it
 says exactly what and how to get it, then stops.
 
 | Tool | Notes |
 | --- | --- |
 | MSYS2 UCRT64 | https://www.msys2.org/. Default location `C:\msys64`; otherwise pass `--msys2 DIR` or set `MSYS2_ROOT`. |
 | gcc 15 or newer | The generated code needs the `musttail` attribute. |
-| cmake, ninja, pkgconf, SDL3, zlib | In an "MSYS2 UCRT64" shell: `pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-SDL3 mingw-w64-ucrt-x86_64-zlib` |
+| cmake, ninja, pkgconf, SDL3, zlib | In an "MSYS2 UCRT64" shell: `pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-zlib` |
 | Vulkan SDK | https://vulkan.lunarg.com/sdk/home. Provides `glslc` and sets `VULKAN_SDK`. Open a new terminal after installing. |
 | Python 3.8+ | https://www.python.org/downloads/ |
 | Your disc image | North American release only (executable `SLUS_213.46`). |

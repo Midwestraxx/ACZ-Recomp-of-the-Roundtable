@@ -40,7 +40,7 @@ extern "C" {
 
 /* ---- draw log and frame capture (ps2_diag_capture.c) ---- */
 /* Any thread may ask; the graphics thread starts the capture. */
-void ps2_diag_capture_request(void);        /* F12 */
+void ps2_diag_capture_request(void);        /* menu "Capture this scene" */
 void ps2_diag_capture_scene(void);          /* the menu button */
 /* Graphics thread: each recorded draw, and each present call. */
 void ps2_diag_capture_draw(int topology, const ps2_vk_state *st,

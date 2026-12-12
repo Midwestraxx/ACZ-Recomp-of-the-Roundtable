@@ -24,6 +24,9 @@ int  ps2_ui_init(const ps2_ui_init_info *info);
 void ps2_ui_shutdown(void);
 int  ps2_ui_event(const SDL_Event *e);
 int  ps2_ui_visible(void);
+/* Main thread, once per event pump: hides the mouse pointer after 2 seconds
+ * without mouse use while no menu is open; mouse use shows it again. */
+void ps2_ui_cursor_idle(void);
 void ps2_ui_set_visible(int on);
 int  ps2_ui_blocks_game_input(void);
 void ps2_ui_draw(VkCommandBuffer cmd);

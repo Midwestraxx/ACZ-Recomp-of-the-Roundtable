@@ -9,6 +9,10 @@
 extern "C" {
 #endif
 
+/* Writes 8-bit RGBA rows (w * 4 bytes each) as a PNG; level is zlib's 0..9.
+ * size, if given, gets roughly the file's size.  Returns 1 on success. */
+int ps2_png_write(const char *path, const u8 *rgba, u32 w, u32 h, int level, u32 *size);
+
 typedef struct {
     int enabled;
     u32 saved;            /* files written this session */

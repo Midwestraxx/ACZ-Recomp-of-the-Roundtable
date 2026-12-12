@@ -176,6 +176,16 @@ notes = "Needs the ground pack for the airbase."
 The game shows it in the Textures tab and uses `alpha`, `priority` and
 `[alpha_files]`.
 
+## Button prompts for the Modern controller layout
+
+The F4 menu's "Controller layout" can be Classic (PS2) or Modern, which swaps
+L1/L2, R1/R2 and Square/Select. A button-prompt pack can follow it: put the
+swapped pictures, under the same file names, in a folder named `layout-modern`
+inside the pack (for example `xbox-buttons/layout-modern/`). Those files are
+used only while Modern is picked, and then win over the pack's own files of the
+same name; changing the layout rescans the packs at once. Keep the Classic
+pictures in the main folder.
+
 ## Switching packs while playing
 
 Use the Textures tab, or edit `priority.txt` or the pack folders while the game

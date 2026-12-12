@@ -13,11 +13,7 @@
  * Tuning: PS2_AO_RADIUS (native pixels), PS2_AO_STRENGTH, PS2_AO_BIAS,
  * PS2_AO_DARK (most darkening, 0..1), PS2_AO_FADE_FAR, PS2_AO_FADE_NEAR,
  * PS2_AO_FOG (fog factor for full strength, 0 ignores the game's fog; AC Zero),
- * PS2_AO_FOG_LOG=N (log the sampled fog curve every Nth pass),
- * PS2_AO_HALO_FIX=1 (reject one-sided depth steps).
- * Test aid PS2_AO_COMPARE, both from the same frame: 1 = occlusion alone, red
- * old, green halo fix, blue old with fog factor 1.0; 2 = normal picture, old
- * left of the middle, halo fix right of it. */
+ * PS2_AO_FOG_LOG=N (log the sampled fog curve every Nth pass). */
 enum { AO_OFF, AO_ON, AO_ONLY, AO_MODES };
 VkShaderModule ao_fs;
 VkPipeline ao_pipe[2];         /* multiply into the scene, replace it */
@@ -26,14 +22,6 @@ int ao_mode(void) {
     return ps2_diag_ao(ps2_cfg.ao);
 }
 
-static int ao_flag(const char *name) {
-#if PS2_DIAG
-    const char *e = getenv(name);
-    return e ? atoi(e) : 0;
-#else
-    (void)name; return 0;
-#endif
-}
 
 static float ao_env(const char *name, float dflt) {
 #if PS2_DIAG
@@ -151,10 +139,7 @@ void ao_pass(VkCommandBuffer cmd, vk_target *t, vk_target *zt) {
     VkViewport vp;
     VkRect2D sc;
     present_push pp;
-    static int compare = -1;
-    const int halo_fix = ps2_trial(PS2_X_AOHALO);
-    if (compare < 0) compare = ao_flag("PS2_AO_COMPARE");
-    int m = ao_mode() == AO_ONLY || compare == 1;
+    int m = ao_mode() == AO_ONLY;
     /* t and zt are often the same slot: only its colour is attached here. */
     if (!ao_pipe[m]
         || t->layout != VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
@@ -216,14 +201,12 @@ void ao_pass(VkCommandBuffer cmd, vk_target *t, vk_target *zt) {
     pp.bound[0] = ao_env("PS2_AO_RADIUS", 8.0f) * (float)rt_scale;
     pp.bound[1] = ao_env("PS2_AO_STRENGTH", 65.0f);
     pp.bound[2] = 0.25f;
-    if (halo_fix) pp.bound[2] = -pp.bound[2];   /* the shader's flag for it */
-    pp.deband[0] = (float)compare;              /* ao.frag's "test" */
     pp.bound[3] = ao_env("PS2_AO_BIAS", 0.004f);
     /* The fade depths come from what AC Zero's Mission 03 draws: terrain from
      * about 2e-5 at the horizon to 4e-4 close by. */
     pp.opts[1] = ao_env("PS2_AO_FADE_FAR", 2.5e-5f);
     pp.opts[2] = ao_env("PS2_AO_FADE_NEAR", 1.0e-4f);
-    pp.opts[3] = ao_env("PS2_AO_DARK", ps2_cfg.ao_strength);
+    pp.opts[3] = ao_env("PS2_AO_DARK", ps2_cfg.ao_strength * ps2_ao_mission_scale());
     /* Fog factor at which the occlusion is back to full strength; 0 (the
      * shader's "no fog data") ignores the game's fog.  grade[] carries the
      * curve as 16 bytes, read as a uvec4. */

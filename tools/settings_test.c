@@ -85,21 +85,44 @@ int main(void) {
     ps2_ram = ram;
 
     ps2_settings_defaults(&ps2_cfg);
-    CHECK(ps2_cfg.preset == PS2_PRESET_LOW, "defaults are not Low");
+    /* AC Zero ships Medium (2x, bilinear), borderless, debanding and the jet fix. */
+    const int want_preset = PS2_GAME_ACZERO ? PS2_PRESET_MEDIUM : PS2_PRESET_LOW;
+    CHECK(ps2_cfg.preset == want_preset, "defaults are not %s", PS2_GAME_ACZERO ? "Medium" : "Low");
+    CHECK(ps2_cfg.window_mode == (PS2_GAME_ACZERO ? PS2_WIN_BORDERLESS : PS2_WIN_WINDOWED)
+          && ps2_cfg.fullscreen_type == PS2_WIN_BORDERLESS, "window mode default");
     CHECK(ps2_cfg.graphics_wait == 0 && ps2_cfg.frames_ahead == 2 && ps2_cfg.graphics_thread == 1
           && ps2_cfg.keep_skipped == 0 && ps2_cfg.ordered_display == 0,
           "timing defaults are not the usual behaviour");
-    CHECK(ps2_cfg.small_date_copies == 0 && ps2_cfg.skip_tex_decode == 0 && ps2_cfg.ao_halo_fix == 0
-          && ps2_cfg.jet_replay_fix == 0,
-          "trial options are not off by default");
-    CHECK(ps2_settings_preset_matches(&ps2_cfg) == PS2_PRESET_LOW, "defaults do not match Low");
-    CHECK(ps2_cfg.anisotropy == 0 && ps2_cfg.deinterlace == 1
-          && ps2_cfg.fxaa == 0 && ps2_cfg.deband == 0 && ps2_cfg.sharpen == 0.0f && ps2_cfg.scale_filter == PS2_SCALE_BILINEAR
+    CHECK(ps2_cfg.small_date_copies == 0 && ps2_cfg.skip_tex_decode == 0
+          && ps2_cfg.jet_replay_fix == (PS2_GAME_ACZERO ? 1 : 0),
+          "trial options are not off by default (jet fix on for AC Zero)");
+    CHECK(ps2_cfg.ao == 1 && ps2_cfg.ao_strength > 0.399f && ps2_cfg.ao_strength < 0.401f,
+          "ambient occlusion default is not on at 0.4");
+    {   int ok = 1;
+        for (int m = 1; m <= PS2_AO_MISSIONS; m++)
+            ok &= feq(ps2_cfg.ao_mission[m], m >= 17 ? 0.5f : 1.0f);
+        CHECK(ok, "per-mission occlusion defaults are not 0.5 for 17 and 18, 1 elsewhere");
+        /* The mission word counts from 0 (Mission 17 is 16); anything else is "none". */
+        u32 *word = (u32 *)(ram + PS2_ZERO_MISSION_ADDR);
+        const u32 words[] = { 16, 17, 4, 18, 0xFFFFFFFFu };
+        const int want_m[] = { 17, 18, 5, 0, 0 };
+        const float want_s[] = { 0.5f, 0.5f, 1.0f, 1.0f, 1.0f };
+        for (int i = 0; i < 5; i++) {
+            *word = words[i];
+            CHECK(ps2_zero_mission() == (PS2_GAME_ACZERO ? want_m[i] : 0)
+                  && feq(ps2_ao_mission_scale(), PS2_GAME_ACZERO ? want_s[i] : 1.0f),
+                  "the mission word is not read as mission number - 1");
+        }
+        *word = 0;
+    }
+    CHECK(ps2_settings_preset_matches(&ps2_cfg) == want_preset, "defaults do not match their preset");
+    CHECK(ps2_cfg.anisotropy == (PS2_GAME_ACZERO ? 4 : 0) && ps2_cfg.deinterlace == 1
+          && ps2_cfg.fxaa == 0 && ps2_cfg.deband == (PS2_GAME_ACZERO ? 1 : 0) && ps2_cfg.sharpen == 0.0f && ps2_cfg.scale_filter == PS2_SCALE_BILINEAR
           && ps2_cfg.aspect == (PS2_GAME_ACZERO ? PS2_ASPECT_AUTO : PS2_ASPECT_STRETCH)
           && ps2_cfg.game_169 == (PS2_GAME_ACZERO ? 1 : 0) && ps2_cfg.present_mode == PS2_PRESENT_MAILBOX
           && ps2_cfg.window_w == 1280 && ps2_cfg.window_h == 896 && ps2_cfg.widescreen == 0
-          && ps2_cfg.internal_res == 1,
-          "defaults differ from the pre-menu renderer");
+          && ps2_cfg.internal_res == (PS2_GAME_ACZERO ? 2 : 1),
+          "defaults differ from the expected ones");
     for (int i = 0; i <= PS2_PRESET_ULTRA; i++) {
         ps2_settings s;
         ps2_settings_defaults(&s);
@@ -109,7 +132,7 @@ int main(void) {
     {
         ps2_settings s;
         ps2_settings_defaults(&s);
-        s.anisotropy = 4;
+        s.anisotropy = 2;                /* no preset uses 2x */
         CHECK(ps2_settings_preset_matches(&s) == PS2_PRESET_CUSTOM, "edited preset not Custom");
         static const int res[4] = { 1, 2, 3, 4 };
         for (int i = 0; i <= PS2_PRESET_ULTRA; i++) {
@@ -128,6 +151,25 @@ int main(void) {
           && ps2_cfg.pad[PS2_ACT_R2][0] == PS2_PADBIND_AXISDIR(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1)
           && ps2_cfg.pad[PS2_ACT_LS_LEFT][0] == PS2_PADBIND_AXISDIR(SDL_GAMEPAD_AXIS_LEFTX, 0),
           "default controller map");
+    CHECK(ps2_cfg.debug_hotkeys == 0, "debugging keys are not off by default");
+    {
+        ps2_settings s;
+        ps2_settings_defaults(&s);
+        const int l1 = s.pad[PS2_ACT_L1][0], l2 = s.pad[PS2_ACT_L2][0], r1 = s.pad[PS2_ACT_R1][0],
+                  r2 = s.pad[PS2_ACT_R2][0], sq = s.pad[PS2_ACT_SQUARE][0], se = s.pad[PS2_ACT_SELECT][0],
+                  cross = s.pad[PS2_ACT_CROSS][0];
+        CHECK(s.pad_layout == PS2_LAYOUT_CLASSIC, "default controller layout is not Classic");
+        ps2_settings_set_pad_layout(&s, PS2_LAYOUT_MODERN);
+        CHECK(s.pad_layout == PS2_LAYOUT_MODERN && s.pad[PS2_ACT_L1][0] == l2 && s.pad[PS2_ACT_L2][0] == l1
+              && s.pad[PS2_ACT_R1][0] == r2 && s.pad[PS2_ACT_R2][0] == r1
+              && s.pad[PS2_ACT_SQUARE][0] == se && s.pad[PS2_ACT_SELECT][0] == sq
+              && s.pad[PS2_ACT_CROSS][0] == cross, "Modern layout did not swap L1/L2, R1/R2, Square/Select");
+        ps2_settings_set_pad_layout(&s, PS2_LAYOUT_MODERN);
+        CHECK(s.pad[PS2_ACT_L1][0] == l2, "picking Modern twice swapped back");
+        ps2_settings_set_pad_layout(&s, PS2_LAYOUT_CLASSIC);
+        CHECK(s.pad_layout == PS2_LAYOUT_CLASSIC && s.pad[PS2_ACT_L1][0] == l1 && s.pad[PS2_ACT_R2][0] == r2
+              && s.pad[PS2_ACT_SQUARE][0] == sq, "Classic did not restore the PS2 layout");
+    }
     CHECK(ps2_cfg.deadzone == 0.0f && ps2_cfg.axis_scale == 1.33f && ps2_cfg.button_deadzone == 0.0f
           && ps2_cfg.invert[0] == 0 && ps2_cfg.invert[1] == 0,
           "analog defaults are not PCSX2's (PadTypes.h:102-106)");
@@ -135,7 +177,7 @@ int main(void) {
     {
         ps2_settings a;
         ps2_settings_defaults(&a);
-        a.anisotropy = 8; a.fxaa = 1; a.sharpen = 0.3f; a.deband = 2; a.graphics_wait = 1; a.frames_ahead = 1; a.graphics_thread = 0; a.keep_skipped = 1; a.ordered_display = 1; a.small_date_copies = 1; a.skip_tex_decode = 1; a.ao_halo_fix = 1; a.jet_replay_fix = 1; a.scale_filter = PS2_SCALE_SHARP;
+        a.anisotropy = 8; a.fxaa = 1; a.sharpen = 0.3f; a.deband = 2; a.graphics_wait = 1; a.frames_ahead = 1; a.graphics_thread = 0; a.keep_skipped = 1; a.ordered_display = 1; a.small_date_copies = 1; a.skip_tex_decode = 1; a.jet_replay_fix = 1; a.scale_filter = PS2_SCALE_SHARP;
         a.brightness = -0.12f; a.gamma = 1.3f; a.window_mode = PS2_WIN_EXCLUSIVE;
         a.fullscreen_type = PS2_WIN_EXCLUSIVE; a.fs_w = 1920; a.fs_h = 1080; a.fs_hz = 143.98f;
         a.aspect = PS2_ASPECT_CUSTOM; a.aspect_custom = 2.1f; a.widescreen = 1; a.integer_scale = 1; a.game_169 = 1; a.game_169_declined = 1;
@@ -144,14 +186,17 @@ int main(void) {
         a.pad[PS2_ACT_R2][1] = PS2_PADBIND_BUTTON(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         a.deadzone = 0.15f; a.axis_scale = 1.4f; a.button_deadzone = 0.2f;
         a.invert[0] = 2; a.invert[1] = 3;
+        ps2_settings_set_pad_layout(&a, PS2_LAYOUT_MODERN);
+        a.debug_hotkeys = 1;
         a.internal_res = 0;
+        a.ao_mission[5] = 0.25f; a.ao_mission[17] = 0.75f; a.ao_mission[18] = 5.0f;
         a.preset = ps2_settings_preset_matches(&a);
         ps2_cfg = a;
         ps2_settings_save();
         memset(&ps2_cfg, 0, sizeof ps2_cfg);
         ps2_settings_load();
         ps2_settings *b = &ps2_cfg;
-        CHECK(b->preset == a.preset && b->anisotropy == 8 && b->fxaa == 1 && b->deband == 2 && b->graphics_wait == 1 && b->frames_ahead == 1 && b->graphics_thread == 0 && b->keep_skipped == 1 && b->ordered_display == 1 && b->small_date_copies == 1 && b->skip_tex_decode == 1 && b->ao_halo_fix == 1 && b->jet_replay_fix == 1 && feq(b->sharpen, 0.3f)
+        CHECK(b->preset == a.preset && b->anisotropy == 8 && b->fxaa == 1 && b->deband == 2 && b->graphics_wait == 1 && b->frames_ahead == 1 && b->graphics_thread == 0 && b->keep_skipped == 1 && b->ordered_display == 1 && b->small_date_copies == 1 && b->skip_tex_decode == 1 && b->jet_replay_fix == 1 && feq(b->sharpen, 0.3f)
               && b->scale_filter == PS2_SCALE_SHARP && feq(b->brightness, -0.12f) && feq(b->gamma, 1.3f),
               "graphics fields did not round-trip");
         CHECK(b->window_mode == PS2_WIN_EXCLUSIVE && b->fullscreen_type == PS2_WIN_EXCLUSIVE && b->fs_w == 1920
@@ -165,6 +210,34 @@ int main(void) {
               "bindings did not round-trip");
         CHECK(feq(b->deadzone, 0.15f) && feq(b->axis_scale, 1.4f) && feq(b->button_deadzone, 0.2f)
               && b->invert[0] == 2 && b->invert[1] == 3, "analog fields did not round-trip");
+        CHECK(b->pad_layout == PS2_LAYOUT_MODERN && b->debug_hotkeys == 1,
+              "controller layout or debugging keys did not round-trip");
+        CHECK(feq(b->ao_mission[1], 1.0f) && feq(b->ao_mission[5], 0.25f) && feq(b->ao_mission[17], 0.75f)
+              && feq(b->ao_mission[18], 2.0f), "per-mission occlusion did not round-trip (18 is clamped to 2)");
+    }
+
+    {
+        /* a file from before controller_layout existed, with the swap done by hand */
+        ps2_settings a;
+        ps2_settings_defaults(&a);
+        ps2_settings_set_pad_layout(&a, PS2_LAYOUT_MODERN);
+        const int l1 = a.pad[PS2_ACT_L1][0];
+        a.pad_layout = PS2_LAYOUT_CLASSIC;
+        ps2_cfg = a;
+        ps2_settings_save();
+        ps2_settings_load();
+        CHECK(ps2_cfg.pad_layout == PS2_LAYOUT_MODERN && ps2_cfg.pad[PS2_ACT_L1][0] == l1,
+              "hand-swapped bindings were not read as the Modern layout");
+        ps2_settings_default_bindings(&ps2_cfg, 0, 1);
+        ps2_cfg.pad_layout = PS2_LAYOUT_MODERN;
+        ps2_settings_save();
+        ps2_settings_load();
+        CHECK(ps2_cfg.pad_layout == PS2_LAYOUT_CLASSIC, "default bindings were not read as the Classic layout");
+        ps2_cfg.pad[PS2_ACT_SQUARE][0] = PS2_PADBIND_BUTTON(SDL_GAMEPAD_BUTTON_BACK);
+        ps2_cfg.pad[PS2_ACT_SELECT][0] = PS2_PADBIND_BUTTON(SDL_GAMEPAD_BUTTON_WEST);
+        ps2_settings_save();
+        ps2_settings_load();
+        CHECK(ps2_cfg.pad_layout == PS2_LAYOUT_CLASSIC, "a part-swapped map changed the stored layout");
     }
 
     {
@@ -180,7 +253,9 @@ int main(void) {
         CHECK(feq(ps2_cfg.deadzone, 1.0f) && feq(ps2_cfg.axis_scale, 0.01f)
               && ps2_cfg.button_deadzone == 0.0f && ps2_cfg.invert[0] == 3,
               "hand-edited analog values were not clamped to PCSX2's ranges");
-        CHECK(ps2_cfg.preset == PS2_PRESET_LOW, "a preset name that the fields contradict was kept (%d)",
+        /* anisotropy 7 is clamped to 0, which leaves AC Zero's Medium fields as Custom */
+        CHECK(ps2_cfg.preset == (PS2_GAME_ACZERO ? PS2_PRESET_CUSTOM : PS2_PRESET_LOW),
+              "a preset name that the fields contradict was kept (%d)",
               ps2_cfg.preset);
         f = fopen(ps2_settings_path(), "w");
         fprintf(f, "[graphics]\ninternal_resolution = 99\n");

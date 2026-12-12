@@ -7,6 +7,7 @@
 #include "ps2_settings.h"
 #include "ps2_ui.h"
 #include "ps2_texdump.h"
+#include "ps2_screenshot.h"
 #include "ps2_texhd.h"
 #include "ps2_texrep.h"
 #include "ps2_vk_internal.h"
@@ -288,6 +289,10 @@ static u32 read_w, read_h, read_slot;
 static VkBuffer swap_buf;
 static VkDeviceMemory swap_mem;
 static void *swap_ptr;
+#define SWAP_BUF_BYTES ((VkDeviceSize)4096 * 4096 * 4)
+/* F12: shot_wanted is set by the event loop; draw_and_present takes it into
+ * shot_take for the field it presents, copies the window and saves it. */
+static int shot_wanted, shot_take;
 static u32 swap_w, swap_h;
 
 static VkPhysicalDeviceMemoryProperties memprops;
@@ -1815,7 +1820,7 @@ static int vk_init(void) {
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
                        | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                        &depth_buf, &depth_mem, &depth_ptr) != 0) return -1;
-    if (make_buffer((VkDeviceSize)4096 * 4096 * 4,
+    if (make_buffer(SWAP_BUF_BYTES,
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
                     | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
@@ -4299,7 +4304,8 @@ static void present_frame(VkCommandBuffer cmd, u32 image_index) {
     ps2_ui_draw(cmd);
     vkCmdEndRendering(cmd);
 
-    if (swap_buf && ps2_diag_want_swap()) {
+    if (swap_buf && (ps2_diag_want_swap() || shot_take)
+        && (VkDeviceSize)swap_extent.width * swap_extent.height * 4u <= SWAP_BUF_BYTES) {
         VkBufferImageCopy sr;
         barrier(cmd, swap_images[image_index], VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -4419,6 +4425,7 @@ static void draw_and_present(void) {
     u64 times[VS_N] = {0}, begin = timing ? vk_mono_ns() : 0, mark = begin;
 
     window_shot();
+    shot_take = show && __atomic_exchange_n(&shot_wanted, 0, __ATOMIC_ACQ_REL);
     r = vkWaitForFences(dev, 1, &fr->fence, VK_TRUE, VK_WAIT_NS);
     if (timing) { u64 now=vk_mono_ns(); times[VS_FENCE]=now-mark; mark=now; }
     if (r != VK_SUCCESS) goto finished;
@@ -4494,7 +4501,18 @@ static void draw_and_present(void) {
     if (timing) { u64 now=vk_mono_ns(); times[VS_PRESENT]=now-mark; }
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) swap_dirty = 1;
     stat_frames++;
+    if (shot_take) {
+        /* one short wait for this field's copy; the file is written elsewhere */
+        shot_take = 0;
+        if ((VkDeviceSize)swap_extent.width * swap_extent.height * 4u > SWAP_BUF_BYTES)
+            ps2_log("screenshot: window larger than 4096x4096 pixels; not saved");
+        else if (vkWaitForFences(dev, 1, &fr->fence, VK_TRUE, VK_WAIT_NS) == VK_SUCCESS)
+            ps2_screenshot_save((const u8 *)swap_ptr, swap_w, swap_h,
+                                swap_format == VK_FORMAT_B8G8R8A8_UNORM
+                                || swap_format == VK_FORMAT_B8G8R8A8_SRGB);
+    }
 finished:
+    shot_take = 0;
     if (timing) {
         times[VS_TOTAL] = vk_mono_ns() - begin;
         if (renderer_speed_enabled()) renderer_speed_sample(times, submitted);
@@ -4866,6 +4884,7 @@ static void settings_service(void) {
 static void pump_events(void) {
     SDL_Event e;
     ps2_diag_render_stall();
+    ps2_ui_cursor_idle();
     while (SDL_PollEvent(&e)) {
         if (ps2_ui_event(&e)) continue;
         switch (e.type) {
@@ -4911,10 +4930,9 @@ static void pump_events(void) {
             break;
         case SDL_EVENT_KEY_DOWN:
             if (e.key.key == SDLK_ESCAPE && !window_hidden) window_closed = 1;
-            if (e.key.key == SDLK_F9) {
-                ps2_capture_request = 1;
-                ps2_log("capture: requested; the next field will be captured");
-                printf("[F9] capturing this screen...\n");
+            if (e.key.key == SDLK_F12 && !e.key.repeat) {
+                __atomic_store_n(&shot_wanted, 1, __ATOMIC_RELEASE);
+                printf("[F12] screenshot\n");
                 fflush(stdout);
             }
             {   u32 targets = 0;
@@ -4924,32 +4942,41 @@ static void pump_events(void) {
                 ps2_diag_key(e.key.key, e.key.repeat, &depth_view_mode,
                              &depth_view_pick, depth_view_auto, targets);
             }
-            if (e.key.key == SDLK_F6) {
-                int was = ps2_cap_active();
-                ps2_cap_toggle();
-                printf(was ? "[F6] capture stopping at the next field...\n"
-                           : "[F6] capture armed; press F6 again to stop it\n");
-                fflush(stdout);
-            }
-            if (e.key.key == SDLK_F7) {
-                trace_frame = stat_frames + 1u;
-                ps2_log("draw trace: frame %llu armed from F7",
-                        (unsigned long long)trace_frame);
-                printf("[F7] tracing next frame's draws...\n");
-                fflush(stdout);
-            }
-            if (e.key.key == SDLK_F8) {
-                ps2_statecap_request("hotkey");
-                ps2_log("state: capture requested from F8");
-                printf("[F8] capturing machine state...\n");
-                fflush(stdout);
-            }
-            if (e.key.key == SDLK_F10) {
-                ps2_diag_armed = !ps2_diag_armed;
-                ps2_log("capture: censuses %s",
-                        ps2_diag_armed ? "ON" : "off");
-                printf("[F10] censuses %s\n", ps2_diag_armed ? "ON" : "off");
-                fflush(stdout);
+            /* F6-F10: debugging captures, only with [input] debug_hotkeys */
+            if (ps2_cfg.debug_hotkeys) {
+                if (e.key.key == SDLK_F9) {
+                    ps2_capture_request = 1;
+                    ps2_log("capture: requested; the next field will be captured");
+                    printf("[F9] capturing this screen...\n");
+                    fflush(stdout);
+                }
+                if (e.key.key == SDLK_F6) {
+                    int was = ps2_cap_active();
+                    ps2_cap_toggle();
+                    printf(was ? "[F6] capture stopping at the next field...\n"
+                               : "[F6] capture armed; press F6 again to stop it\n");
+                    fflush(stdout);
+                }
+                if (e.key.key == SDLK_F7) {
+                    trace_frame = stat_frames + 1u;
+                    ps2_log("draw trace: frame %llu armed from F7",
+                            (unsigned long long)trace_frame);
+                    printf("[F7] tracing next frame's draws...\n");
+                    fflush(stdout);
+                }
+                if (e.key.key == SDLK_F8) {
+                    ps2_statecap_request("hotkey");
+                    ps2_log("state: capture requested from F8");
+                    printf("[F8] capturing machine state...\n");
+                    fflush(stdout);
+                }
+                if (e.key.key == SDLK_F10) {
+                    ps2_diag_armed = !ps2_diag_armed;
+                    ps2_log("capture: censuses %s",
+                            ps2_diag_armed ? "ON" : "off");
+                    printf("[F10] censuses %s\n", ps2_diag_armed ? "ON" : "off");
+                    fflush(stdout);
+                }
             }
             if (e.key.key == SDLK_F11
                 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))) {

@@ -2,7 +2,7 @@
  * each is an override that the option's accessor reads.
  *
  * PS2_TIMING_CYCLE=<fields>    the timing options, every <fields>
- * PS2_TRIAL_CYCLE=<fields>     smaller copies, texture skip, tree edge fix
+ * PS2_TRIAL_CYCLE=<fields>     smaller copies, texture skip
  * PS2_JET_FIX_CYCLE=<fields>   the replay jet fix only
  * PS2_UPSCALE_CYCLE=<frames>   internal resolution 1, 2, 4, 3 */
 #include "ps2_diag.h"
@@ -52,7 +52,6 @@ void ps2_diag_trial_cycle(unsigned long long field) {
         const unsigned step = (unsigned)(field / (unsigned long long)every);
         set(&trial[PS2_X_DATE], step & 1u);
         set(&trial[PS2_X_TEXSKIP], (step >> 1) & 1u);
-        set(&trial[PS2_X_AOHALO], (step >> 2) & 1u);
     }
     if (jet > 0)
         set(&trial[PS2_X_JETFIX],

@@ -93,8 +93,7 @@ static int chunk(FILE *f, const char *type, const u8 *data, u32 n) {
         && fwrite(tail, 1, 4, f) == 4;
 }
 
-/* Compression is the fastest level: this runs while the game is drawing. */
-static int write_png(const char *path, const u8 *rgba, u32 w, u32 h, u32 *size) {
+int ps2_png_write(const char *path, const u8 *rgba, u32 w, u32 h, int level, u32 *size) {
     size_t row = (size_t)w * 4u + 1u, raw = row * h;
     uLongf zlen = compressBound((uLong)raw);
     u8 *plain = (u8 *)malloc(raw), *z = (u8 *)malloc(zlen);
@@ -107,7 +106,7 @@ static int write_png(const char *path, const u8 *rgba, u32 w, u32 h, u32 *size) 
         u8 ihdr[13];
         be32(ihdr, w); be32(ihdr + 4, h);
         ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = ihdr[11] = ihdr[12] = 0;
-        FILE *f = compress2(z, &zlen, plain, (uLong)raw, 1) == Z_OK
+        FILE *f = compress2(z, &zlen, plain, (uLong)raw, level) == Z_OK
                       ? fopen(path, "wb") : NULL;
         if (f) {
             static const u8 sig[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };
@@ -115,7 +114,7 @@ static int write_png(const char *path, const u8 *rgba, u32 w, u32 h, u32 *size) 
               && chunk(f, "IDAT", z, (u32)zlen) && chunk(f, "IEND", NULL, 0);
             if (fclose(f)) ok = 0;
             if (!ok) remove(path);
-            *size = (u32)(zlen + 57u);
+            if (size) *size = (u32)(zlen + 57u);
         }
     }
     free(plain);
@@ -161,7 +160,8 @@ void ps2_texdump_offer(u64 key, u32 version, const u8 *rgba, u32 w, u32 h) {
         FILE *have = fopen(path, "rb");          /* from an earlier session */
         if (have) { fclose(have); goto out; }
         u32 size = 0;
-        if (!write_png(path, rgba, w, h, &size)) {
+        /* the fastest level: this runs while the game is drawing */
+        if (!ps2_png_write(path, rgba, w, h, 1, &size)) {
             ps2_log("texdump: could not write '%s'; stopping", path);
             st.full = 1;
             goto out;

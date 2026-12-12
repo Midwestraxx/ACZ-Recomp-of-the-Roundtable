@@ -57,6 +57,7 @@ set(RUNTIME_SOURCES
     runtime/src/ps2_aspect.c
     runtime/src/ps2_aspect_rule.c
     runtime/src/ps2_jetfix.c
+    runtime/src/ps2_mission.c
     runtime/src/ps2_gfxq.c
     runtime/src/ps2_gs.c
     runtime/src/ps2_gs_texskip.c
@@ -90,6 +91,7 @@ set(RUNTIME_SOURCES
     runtime/src/ps2_params.c
     runtime/src/ps2_lua.c
     runtime/src/ps2_texdump.c
+    runtime/src/ps2_screenshot.c
     runtime/src/ps2_texrep.c
     runtime/src/ps2_texseen.c
     runtime/src/ps2_texhd.c

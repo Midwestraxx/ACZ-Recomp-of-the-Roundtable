@@ -34,7 +34,6 @@ COMMANDS = {
     "drawpasses": ("cmds/drawpasses.py", "logs"),
     "snapram": ("cmds/snapram.py", "logs"),
     "guest": ("cmds/guest.py", "logs"),
-    "aohalotest": ("cmds/aohalotest.py", "logs"),
     # texture packs
     "packstat": ("cmds/packstat.py", "packs"),
     "packmatch": ("cmds/packmatch.py", "packs"),

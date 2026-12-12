@@ -39,7 +39,7 @@ ALL_STAGES = STAGES + EXTRA_STAGES
 
 PACMAN_LINE = ("pacman -S --needed mingw-w64-ucrt-x86_64-gcc "
                "mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja "
-               "mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-SDL3 "
+               "mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 "
                "mingw-w64-ucrt-x86_64-zlib")
 
 
@@ -390,7 +390,7 @@ def stage_tools(ctx):
         rc, _ = probe([found["pkg-config"], "--exists", "sdl3"], env)
         if rc:
             problems.append(("SDL3 development files (pkg-config sdl3)",
-                             "pacman -S mingw-w64-ucrt-x86_64-SDL3 (MSYS2 UCRT64 shell)"))
+                             "pacman -S mingw-w64-ucrt-x86_64-sdl3 (MSYS2 UCRT64 shell)"))
     if not os.path.isfile(os.path.join(ctx.msys, "ucrt64", "lib", "libz.a")):
         problems.append(("zlib static library (libz.a)",
                          "pacman -S mingw-w64-ucrt-x86_64-zlib (MSYS2 UCRT64 shell)"))

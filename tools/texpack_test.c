@@ -259,6 +259,23 @@ int main(int argc, char **argv) {
               "rescan changes %u %u %u", a ? a->added : 0, a ? a->removed : 0,
               a ? a->changed : 0);
     }
+    /* A layout-modern variant is used only with the Modern controller layout. */
+    {
+        png("buttons/layout-modern/1234-abcd-00001113.png", 16, 16, 255, 0, 0);
+        nm = name_of(0x1234, 0xabcd, bits, 0, 0);
+        int alpha_now[3];
+        for (int step = 0; step < 3; step++) {
+            ps2_cfg.pad_layout = step == 1 ? PS2_LAYOUT_MODERN : PS2_LAYOUT_CLASSIC;
+            ps2_texpack_rescan();
+            CHECK(settle(), "the layout rescan never came (step %d)", step);
+            id = ps2_texrep_lookup(&nm, 16, 16, &seen);
+            memset(px, 77, sizeof px);
+            alpha_now[step] = id >= 0 && ps2_texrep_apply_same(id, 16, 16, px, 16, 16) ? px[3] : -1;
+        }
+        CHECK(alpha_now[0] == 200 && alpha_now[1] == 255 && alpha_now[2] == 200,
+              "layout-modern variant: classic %d, modern %d, classic again %d (want 200, 255, 200)",
+              alpha_now[0], alpha_now[1], alpha_now[2]);
+    }
     /* Everything off. */
     CHECK(ps2_texpack_set_enabled("buttons", 0) && settle(), "buttons off");
     CHECK(ps2_texpack_set_enabled("packA", 0) && settle(), "packA off");

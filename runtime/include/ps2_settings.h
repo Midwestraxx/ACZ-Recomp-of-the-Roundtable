@@ -31,7 +31,12 @@ enum { PS2_ASPECT_STRETCH, PS2_ASPECT_AUTO, PS2_ASPECT_4_3, PS2_ASPECT_16_9,
 enum { PS2_PRESENT_MAILBOX, PS2_PRESENT_FIFO, PS2_PRESENT_IMMEDIATE,
        PS2_PRESENT_FIFO_RELAXED };
 enum { PS2_HUD_STRETCHED, PS2_HUD_CENTERED };
+/* Controller layout: Modern swaps L1/L2, R1/R2 and Square/Select. */
+enum { PS2_LAYOUT_CLASSIC, PS2_LAYOUT_MODERN };
 #define PS2_INTERNAL_RES_MAX 8
+
+/* AC Zero's missions are numbered 1..18; ps2_settings.ao_mission is indexed by number. */
+#define PS2_AO_MISSIONS 18
 
 typedef struct ps2_settings {
     int   preset;
@@ -48,13 +53,15 @@ typedef struct ps2_settings {
     int   graphics_thread;   /* separate graphics thread; read at start only */
     int   keep_skipped;      /* keep the draws of fields the renderer misses */
     int   ordered_display;   /* shown buffer chosen in graphics-queue order */
-    /* [trial]: newer options, all off by default */
+    /* [trial]: newer options; off by default except
+     * the AC Zero replay jet fix */
     int   small_date_copies; /* destination-alpha copies cover only the draw */
     int   skip_tex_decode;   /* skip a texture conversion whose input is unchanged */
-    int   ao_halo_fix;       /* ambient occlusion: no rings beside depth steps */
     int   jet_replay_fix;    /* AC Zero: slerps round toward zero */
     int   ao;            /* 0 off, 1 on, 2 shading only (AC Zero experiment) */
     float ao_strength;   /* the most a pixel is darkened, 0..1 */
+    float ao_mission[PS2_AO_MISSIONS + 1]; /* AC Zero: [ao_missions] multiplier of ao_strength
+                                              for mission N (1..18); [0] unused */
     float aircraft_shine;   /* AC Zero: 1 as the game draws it, up to 3 */
     float floor_glints;     /* AC Zero hangar floor lamps: likewise */
     int   texture_replacements;   /* use files in texture_replacements */
@@ -84,6 +91,8 @@ typedef struct ps2_settings {
     int   show_fps;
     float ui_scale;
     int   block_input_in_menu;
+    int   pad_layout;    /* PS2_LAYOUT_*: which swap the pad bindings carry */
+    int   debug_hotkeys; /* F6-F10 debugging captures; off for players */
     int   key[PS2_ACT_COUNT][PS2_BIND_SLOTS];
     int   pad[PS2_ACT_COUNT][PS2_BIND_SLOTS];
     float deadzone;
@@ -103,11 +112,19 @@ int  ps2_timing_forced(int which);
 void ps2_timing_poll(unsigned long long field);
 
 /* The trial options in force, under the same rule: PS2_DATE_RECT, PS2_TEX_SKIP,
- * PS2_AO_HALO_FIX and PS2_JET_FIX win over the setting.  All can change while
+ * and PS2_JET_FIX win over the setting.  All can change while
  * playing. */
-enum { PS2_X_DATE, PS2_X_TEXSKIP, PS2_X_AOHALO, PS2_X_JETFIX, PS2_X_COUNT };
+enum { PS2_X_DATE, PS2_X_TEXSKIP, PS2_X_JETFIX, PS2_X_COUNT };
 int  ps2_trial(int which);
 int  ps2_trial_forced(int which);
+
+/* AC Zero: the mission being played (1..18), read from the game's memory; 0
+ * when none is known or in another game.  ps2_ao_mission_scale() is the
+ * multiplier [ao_missions] gives the occlusion strength there (1 when none);
+ * it logs when the mission or the result changes.  Graphics thread. */
+#define PS2_ZERO_MISSION_ADDR 0x003BF73Cu   /* guest address */
+int   ps2_zero_mission(void);
+float ps2_ao_mission_scale(void);
 /* Once a field, beside ps2_timing_poll: log any change. */
 void ps2_trial_poll(unsigned long long field);
 
@@ -116,6 +133,10 @@ enum { PS2_CFG_SWAPCHAIN = 1, PS2_CFG_WINDOW = 2, PS2_CFG_SAMPLER = 4,
 
 void ps2_settings_defaults(ps2_settings *s);
 void ps2_settings_default_bindings(ps2_settings *s, int keyboard, int pad);
+/* Moves the controller bindings to the given layout by swapping L1/L2, R1/R2
+ * and Square/Select (both slots), whatever they are bound to; nothing happens
+ * when s->pad_layout is that layout already. */
+void ps2_settings_set_pad_layout(ps2_settings *s, int layout);
 void ps2_settings_apply_preset(ps2_settings *s, int preset);
 int  ps2_settings_preset_matches(const ps2_settings *s);
 void ps2_settings_load(void);

@@ -15,6 +15,7 @@ for extra in ([], ['-DPS2_GAME_ACZERO=1']):
                     str(root / 'tools/settings_test.c'),
                     str(root / 'runtime/src/ps2_settings.c'),
                     str(root / 'runtime/src/ps2_aspect_rule.c'),
+                    str(root / 'runtime/src/ps2_mission.c'),
                     # stands in for the game's two words (synthetic 0x11112222,
                     # 0x33334444): ps2_code_hash() of them
                     '-DPS2_WS_ORIG_HASH=0x90285533D63FE22DULL',

@@ -37,5 +37,6 @@ void ps2_diag_key(u32 key, int repeat, int *depth_mode, int *depth_pick,
         ps2_log("depth-view: buffer %d (-1 = choose; last chosen %u)",
                 *depth_pick, depth_auto);
     }
-    if (key == SDLK_F12) ps2_diag_capture_request();
+    /* F12 is the player's screenshot key; frame capture is in the menu ("Capture
+     * this scene") and F12_AT. */
 }

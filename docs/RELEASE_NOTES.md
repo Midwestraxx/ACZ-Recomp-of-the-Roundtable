@@ -29,7 +29,7 @@ series of themed commits.
   (PCSX2-named packs, optional HD detail), and the **Timing** and **Trial**
   tabs. All off by default, apart from replacement use as noted above.
 - **Trial options:** smaller transparency copies, skipping repeated texture
-  conversion, tree-edge ambient occlusion fix (draft), Replay jet fix.
+  conversion, Replay jet fix.
 - **Tools:** per-step GPU timers (`PS2_GPU_PROFILE=1`), pace and tracking logs,
   scripted hidden test runs (`tools/debug/`), a double-click launcher.
 - **Docs** for each of the above, with what was measured and what was not.

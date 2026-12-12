@@ -131,6 +131,44 @@ void ps2_settings_default_bindings(ps2_settings *s, int keyboard, int pad) {
     }
 }
 
+static void swap_pad(ps2_settings *s, int a, int b) {
+    for (int k = 0; k < PS2_BIND_SLOTS; k++) {
+        int t = s->pad[a][k];
+        s->pad[a][k] = s->pad[b][k];
+        s->pad[b][k] = t;
+    }
+}
+
+void ps2_settings_set_pad_layout(ps2_settings *s, int layout) {
+    layout = layout == PS2_LAYOUT_MODERN ? PS2_LAYOUT_MODERN : PS2_LAYOUT_CLASSIC;
+    if (s->pad_layout == layout) return;
+    swap_pad(s, PS2_ACT_L1, PS2_ACT_L2);
+    swap_pad(s, PS2_ACT_R1, PS2_ACT_R2);
+    swap_pad(s, PS2_ACT_SQUARE, PS2_ACT_SELECT);
+    s->pad_layout = layout;
+}
+
+/* A settings file written before controller_layout existed loads as Classic
+ * even when its bindings were already swapped by hand. Read the layout off the
+ * first binding slot of the three swapped pairs: all default means Classic, all
+ * swapped means Modern, anything else keeps what the file said. */
+static void detect_pad_layout(ps2_settings *s) {
+    static const int pairs[3][2] = {
+        { PS2_ACT_L1, PS2_ACT_L2 }, { PS2_ACT_R1, PS2_ACT_R2 }, { PS2_ACT_SQUARE, PS2_ACT_SELECT },
+    };
+    ps2_settings d;
+    memset(&d, 0, sizeof d);
+    ps2_settings_default_bindings(&d, 0, 1);
+    int classic = 1, modern = 1;
+    for (int i = 0; i < 3; i++) {
+        const int a = pairs[i][0], b = pairs[i][1];
+        if (s->pad[a][0] != d.pad[a][0] || s->pad[b][0] != d.pad[b][0]) classic = 0;
+        if (s->pad[a][0] != d.pad[b][0] || s->pad[b][0] != d.pad[a][0]) modern = 0;
+    }
+    if (classic) s->pad_layout = PS2_LAYOUT_CLASSIC;
+    else if (modern) s->pad_layout = PS2_LAYOUT_MODERN;
+}
+
 typedef struct {
     int internal_res, tex_filter, anisotropy, deinterlace, fxaa, scale_filter;
     float sharpen;
@@ -185,9 +223,12 @@ void ps2_settings_defaults(ps2_settings *s) {
     s->ordered_display = 0;
     s->small_date_copies = 0;
     s->skip_tex_decode = 0;
-    s->ao_halo_fix = 0;
-    s->ao = 0;
-    s->ao_strength = 0.6f;
+    s->ao = 1;
+    s->ao_strength = 0.4f;
+    for (int m = 0; m <= PS2_AO_MISSIONS; m++) s->ao_mission[m] = 1.0f;
+    /* Valley of the Kings and the mission after it flicker with the full
+     * occlusion (steep, noisy rock): a milder one by default. */
+    s->ao_mission[17] = s->ao_mission[18] = 0.5f;
     s->aircraft_shine = 1.0f;
     s->floor_glints = 1.0f;
     s->texture_replacements = 1;
@@ -205,6 +246,12 @@ void ps2_settings_defaults(ps2_settings *s) {
          * picture in whichever shape that option has. */
         s->game_169 = 1;
         s->aspect = PS2_ASPECT_AUTO;
+        /* Release defaults: Medium (2x, bilinear scaling), borderless
+         * fullscreen, normal debanding and the replay jet fix. */
+        ps2_settings_apply_preset(s, PS2_PRESET_MEDIUM);
+        s->window_mode = PS2_WIN_BORDERLESS;
+        s->deband = 1;
+        s->jet_replay_fix = 1;
     }
     s->aspect_custom = 16.0f / 9.0f;
     s->hud_layout = PS2_HUD_CENTERED;
@@ -246,9 +293,9 @@ static void sanitize(ps2_settings *s) {
     s->saturation = clampf(s->saturation, 0.0f, 2.0f);
     s->small_date_copies = s->small_date_copies != 0;
     s->skip_tex_decode = s->skip_tex_decode != 0;
-    s->ao_halo_fix = s->ao_halo_fix != 0;
     s->ao = clampi(s->ao, 0, 2);
     s->ao_strength = clampf(s->ao_strength, 0.0f, 1.0f);
+    for (int m = 0; m <= PS2_AO_MISSIONS; m++) s->ao_mission[m] = clampf(s->ao_mission[m], 0.0f, 2.0f);
     s->aircraft_shine = clampf(s->aircraft_shine, 1.0f, 3.0f);
     s->floor_glints = clampf(s->floor_glints, 1.0f, 3.0f);
     s->texture_replacements = clampi(s->texture_replacements, 0, 1);
@@ -275,6 +322,8 @@ static void sanitize(ps2_settings *s) {
     s->show_fps = s->show_fps != 0;
     s->ui_scale = clampf(s->ui_scale, 0.5f, 3.0f);
     s->block_input_in_menu = s->block_input_in_menu != 0;
+    s->pad_layout = clampi(s->pad_layout, PS2_LAYOUT_CLASSIC, PS2_LAYOUT_MODERN);
+    s->debug_hotkeys = s->debug_hotkeys != 0;
     for (int a = 0; a < PS2_ACT_COUNT; a++)
         for (int k = 0; k < PS2_BIND_SLOTS; k++) {
             if (s->key[a][k] < 0 || s->key[a][k] >= SDL_SCANCODE_COUNT) s->key[a][k] = 0;
@@ -311,8 +360,7 @@ static const cfg_field fields[] = {
     FI("timing", "ordered_display", ordered_display, "experimental: 1 shown buffer chosen in queue order"),
     FI("trial", "smaller_transparency_copies", small_date_copies, "1 copy only what each see-through draw needs"),
     FI("trial", "skip_repeated_texture_conversion", skip_tex_decode, "1 do not convert unchanged textures again"),
-    FI("trial", "ao_tree_edge_fix", ao_halo_fix, "1 fewer black edges round trees (with ambient occlusion)"),
-    FI("trial", "jet_replay_fix", jet_replay_fix, "experimental: 1 fix jets jumping in replays (AC Zero)"),
+    FI("trial", "jet_replay_fix", jet_replay_fix, "1 fix jets jumping in replays (AC Zero; on by default)"),
     FI("postfx", "fxaa", fxaa, "1 on"),
     FF("postfx", "sharpen", sharpen, "0..1"),
     FI("postfx", "deband", deband, "smooth colour steps in skies: 0 off, 1 normal, 2 strong"),
@@ -353,11 +401,33 @@ static const cfg_field fields[] = {
     FI("display", "show_fps", show_fps, "1 on"),
     FF("display", "menu_scale", ui_scale, "0.5..3"),
     FI("input", "block_game_input_in_menu", block_input_in_menu, "1 on"),
+    FI("input", "controller_layout", pad_layout,
+       "0 classic (PS2), 1 modern (L1/L2, R1/R2, Square/Select swapped); the bindings below already carry it, so change it in the F4 menu"),
+    FI("input", "debug_hotkeys", debug_hotkeys,
+       "1 F6-F10 debugging keys: F6 graphics recording, F7 draw trace, F8 state capture, F9 frame capture, F10 counters"),
     FF("analog", "deadzone", deadzone, "PCSX2 Analog Deadzone, both sticks, 0..1"),
     FF("analog", "axis_scale", axis_scale, "PCSX2 Analog Sensitivity, 0.01..2 (default 1.33)"),
     FF("analog", "button_deadzone", button_deadzone, "PCSX2 Button/Trigger Deadzone, 0..1"),
     FI("analog", "invert_left", invert[0], "0 none, 1 left/right, 2 up/down, 3 both"),
     FI("analog", "invert_right", invert[1], "0 none, 1 left/right, 2 up/down, 3 both"),
+    FF("ao_missions", "mission_01", ao_mission[1], "AC Zero: multiplier of ao_strength in this mission, 0..2 (1 = no change)"),
+    FF("ao_missions", "mission_02", ao_mission[2], ""),
+    FF("ao_missions", "mission_03", ao_mission[3], ""),
+    FF("ao_missions", "mission_04", ao_mission[4], ""),
+    FF("ao_missions", "mission_05", ao_mission[5], ""),
+    FF("ao_missions", "mission_06", ao_mission[6], ""),
+    FF("ao_missions", "mission_07", ao_mission[7], ""),
+    FF("ao_missions", "mission_08", ao_mission[8], ""),
+    FF("ao_missions", "mission_09", ao_mission[9], ""),
+    FF("ao_missions", "mission_10", ao_mission[10], ""),
+    FF("ao_missions", "mission_11", ao_mission[11], ""),
+    FF("ao_missions", "mission_12", ao_mission[12], ""),
+    FF("ao_missions", "mission_13", ao_mission[13], ""),
+    FF("ao_missions", "mission_14", ao_mission[14], ""),
+    FF("ao_missions", "mission_15", ao_mission[15], ""),
+    FF("ao_missions", "mission_16", ao_mission[16], ""),
+    FF("ao_missions", "mission_17", ao_mission[17], ""),
+    FF("ao_missions", "mission_18", ao_mission[18], ""),
 };
 
 /* -1: not set by the environment */
@@ -419,10 +489,9 @@ static int trial_env(int which) {
     static int cached[PS2_X_COUNT], done;
     if (!__atomic_load_n(&done, __ATOMIC_ACQUIRE)) {
         const char *d = getenv("PS2_DATE_RECT"), *t = getenv("PS2_TEX_SKIP");
-        const char *a = getenv("PS2_AO_HALO_FIX"), *j = getenv("PS2_JET_FIX");
+        const char *j = getenv("PS2_JET_FIX");
         cached[PS2_X_DATE] = d && *d ? atoi(d) != 0 : -1;
         cached[PS2_X_TEXSKIP] = t && *t ? *t != '0' : -1;
-        cached[PS2_X_AOHALO] = a && *a ? atoi(a) != 0 : -1;
         cached[PS2_X_JETFIX] = j && *j ? atoi(j) != 0 : -1;
         __atomic_store_n(&done, 1, __ATOMIC_RELEASE);
     }
@@ -438,7 +507,6 @@ int ps2_trial(int which) {
     switch (which) {
     case PS2_X_DATE:    return ps2_cfg.small_date_copies;
     case PS2_X_TEXSKIP: return ps2_cfg.skip_tex_decode;
-    case PS2_X_AOHALO:  return ps2_cfg.ao_halo_fix;
     default:            return ps2_cfg.jet_replay_fix;
     }
 }
@@ -458,9 +526,9 @@ void ps2_trial_poll(unsigned long long field) {
         time_t t = time(NULL);
         strftime(clock, sizeof clock, "%H:%M:%S", localtime(&t));
         ps2_log("trial: at %s, field %llu: smaller transparency copies %s, skip repeated "
-                "texture conversion %s, tree edge fix %s, replay jet fix %s", clock, field,
+                "texture conversion %s, replay jet fix %s", clock, field,
                 now[PS2_X_DATE] ? "on" : "off", now[PS2_X_TEXSKIP] ? "on" : "off",
-                now[PS2_X_AOHALO] ? "on" : "off", now[PS2_X_JETFIX] ? "on" : "off");
+                now[PS2_X_JETFIX] ? "on" : "off");
     }
 }
 
@@ -557,6 +625,7 @@ void ps2_settings_load(void) {
     }
     fclose(f);
     sanitize(&ps2_cfg);
+    detect_pad_layout(&ps2_cfg);
     ps2_cfg.preset = ps2_settings_preset_matches(&ps2_cfg);
     ps2_log("settings: loaded %s", ps2_settings_path());
     log_summary("in use");
