@@ -499,6 +499,10 @@ int ps2_spu2_selftest(void) {
     }
     extern int ps2_nustream_selftest(void);
     spu2_fail += ps2_nustream_selftest();
+    {
+        extern int ps2_upmix_selftest(void);
+        spu2_fail += ps2_upmix_selftest();
+    }
     ps2_log("spu2 selftest: %s", spu2_fail ? "FAILED" : "all checks passed");
     return spu2_fail ? 1 : 0;
 }

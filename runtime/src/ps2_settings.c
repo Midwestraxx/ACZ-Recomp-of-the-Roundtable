@@ -324,6 +324,7 @@ static void sanitize(ps2_settings *s) {
     s->block_input_in_menu = s->block_input_in_menu != 0;
     s->pad_layout = clampi(s->pad_layout, PS2_LAYOUT_CLASSIC, PS2_LAYOUT_MODERN);
     s->debug_hotkeys = s->debug_hotkeys != 0;
+    s->audio_output = clampi(s->audio_output, 0, 1);
     for (int a = 0; a < PS2_ACT_COUNT; a++)
         for (int k = 0; k < PS2_BIND_SLOTS; k++) {
             if (s->key[a][k] < 0 || s->key[a][k] >= SDL_SCANCODE_COUNT) s->key[a][k] = 0;
@@ -405,6 +406,8 @@ static const cfg_field fields[] = {
        "0 classic (PS2), 1 modern (L1/L2, R1/R2, Square/Select swapped); the bindings below already carry it, so change it in the F4 menu"),
     FI("input", "debug_hotkeys", debug_hotkeys,
        "1 F6-F10 debugging keys: F6 graphics recording, F7 draw trace, F8 state capture, F9 frame capture, F10 counters"),
+    FI("audio", "output", audio_output,
+       "0 stereo, 1 5.1 surround upmixed from the stereo mix (only when the sound device has 6 or more channels)"),
     FF("analog", "deadzone", deadzone, "PCSX2 Analog Deadzone, both sticks, 0..1"),
     FF("analog", "axis_scale", axis_scale, "PCSX2 Analog Sensitivity, 0.01..2 (default 1.33)"),
     FF("analog", "button_deadzone", button_deadzone, "PCSX2 Button/Trigger Deadzone, 0..1"),

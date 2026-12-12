@@ -93,6 +93,7 @@ typedef struct ps2_settings {
     int   block_input_in_menu;
     int   pad_layout;    /* PS2_LAYOUT_*: which swap the pad bindings carry */
     int   debug_hotkeys; /* F6-F10 debugging captures; off for players */
+    int   audio_output;  /* 0 stereo, 1 5.1 upmix when the device has 6+ channels */
     int   key[PS2_ACT_COUNT][PS2_BIND_SLOTS];
     int   pad[PS2_ACT_COUNT][PS2_BIND_SLOTS];
     float deadzone;

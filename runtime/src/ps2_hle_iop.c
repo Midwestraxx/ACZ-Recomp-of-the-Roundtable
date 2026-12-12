@@ -880,7 +880,12 @@ static u64 nusndstr_census[NUSNDSTR_NCMD];
 static u64 nusndstr_lists, nusndstr_desync;
 static u32 nusndstr_seq_seen;
 static struct { u32 command, token; } nusndstr_ack[48];
-static u16 nusndstr_output_mode;
+/* Starts in stereo.  The game was not seen to send the output-mode command
+ * (cmd 7) at all, and NUSOUND.IRX on the disc passes the signed left and
+ * right volumes through, clamped, with no mono fold (tone volumes at module
+ * offset 0x0540-0x061C); starting at 0 made every sound effect mono.  An
+ * explicit mode 0 from the game still folds to mono. */
+static u16 nusndstr_output_mode = 1;
 static void nusndstr_volume_regs(u32 *left, u32 *right) {
     int l = (s16)*left, r = (s16)*right;
     l = l < -0x4000 ? -0x4000 : l > 0x3fff ? 0x3fff : l;
@@ -1060,9 +1065,17 @@ static u64 nusndstr_walk(u32 send, int ssize) {
                                   l, r);
             break;
         }
-        case 7u:
-            nusndstr_output_mode = ps2_r16(send + off + 4u);
+        case 7u: {
+            static unsigned logged;
+            u16 mode = ps2_r16(send + off + 4u);
+            if (mode != nusndstr_output_mode || logged < 20u) {
+                logged++;
+                ps2_log("nusndstr: the game sets sound output mode %u (was %u; "
+                        "0 is mono)", mode, nusndstr_output_mode);
+            }
+            nusndstr_output_mode = mode;
             break;
+        }
         case 14u:
             ps2_spu2_voice_pitch(ps2_r8(send+off+8u),ps2_r16(send+off+20u));
             break;
