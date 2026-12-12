@@ -78,7 +78,7 @@ The list covers the programs seen in the sessions it was made from. A program it
 misses still runs, through the slower interpreter. To add more:
 
 1. `--stage vu1-capture`: starts the game with recording on. Play, then quit
-   normally (Esc); programs are written only on a normal exit. Sessions are kept
+   normally (Esc, then Enter); programs are written only on a normal exit. Sessions are kept
    under `<out>u_captures`.
 2. `--stage vu1-build`: merges the list with your captures and rebuilds.
 3. `--stage vu1-verify` (optional): runs every program both ways and compares.
