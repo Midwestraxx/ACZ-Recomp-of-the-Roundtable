@@ -109,7 +109,7 @@ For a double-click start, put the full path of your ISO (or extracted disc folde
 
 Where your stuff goes:
 
-- Saves: `saves-aczero/` (this runtime's own memory card format, not PCSX2 cards). `PS2_SAVE_DIR` moves them.
+- Saves: `saves-aczero/` (this runtime's own memory card format, not PCSX2 cards). `PS2_SAVE_DIR` moves them. To bring a PCSX2 save over, quit the game and run `python tools/import_pcsx2_save.py path	o\Mcd001.ps2 saves-aczero\card0.ps2mc`; it copies the Ace Combat Zero save folder and backs up the old card first (`--replace` overwrites a save already there).
 - Settings: `aczero_settings.ini` next to `aczero.exe`.
 - Pipeline cache: `aczero_pipelines.*` next to `aczero.exe`. Deleting it is harmless.
 
