@@ -77,6 +77,15 @@ VkDescriptorSet tex_set_of(u32 ti) {
     if (tex_stale(ti)) return VK_NULL_HANDLE;
     return textures[ti].set;
 }
+/* The set of the slot's second replacement (ps2_texhd_set_alt) once it is on
+ * the GPU, else VK_NULL_HANDLE. */
+VkDescriptorSet tex_alt_set_of(u32 ti) {
+    u32 ref = __atomic_load_n(&textures[ti].hd, __ATOMIC_ACQUIRE);
+    if (!ref || !ps2_cfg.texture_replacements || ps2_diag_hd_off()) return VK_NULL_HANDLE;
+    u32 alt = ps2_texhd_alt(ref);
+    const hd_gpu *g = alt ? (const hd_gpu *)ps2_texhd_gpu(alt) : NULL;
+    return g ? g->set : VK_NULL_HANDLE;
+}
 u32 ps2_vk_texture_native(u32 src, u32 x, u32 y, u32 w, u32 h) {
     static u8 *buf;
     static size_t cap;

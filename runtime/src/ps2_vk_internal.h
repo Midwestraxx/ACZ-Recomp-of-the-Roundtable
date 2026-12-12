@@ -98,6 +98,7 @@ size_t tex_limit(void);
 void tex_empty(u32 i);
 int tex_stale(u32 ti);
 VkDescriptorSet tex_set_of(u32 ti);
+VkDescriptorSet tex_alt_set_of(u32 ti);
 
 /* ps2_video.c, used by the texture store */
 extern int vk_ready;

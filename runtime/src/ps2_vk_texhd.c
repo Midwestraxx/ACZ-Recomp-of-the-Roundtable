@@ -230,7 +230,11 @@ void hd_pump(VkCommandBuffer cmd, u32 slot) {
             u16 ti = rep_draws[i].tex;
             if (ti == 0xFFFF || ti >= ntextures) continue;
             u32 ref = __atomic_load_n(&textures[ti].hd, __ATOMIC_ACQUIRE);
-            if (ref) ps2_texhd_use(ref);
+            if (ref) {
+                ps2_texhd_use(ref);
+                u32 alt = ps2_texhd_alt(ref);
+                if (alt) ps2_texhd_use(alt);
+            }
         }
     used = SDL_GetTicksNS();
     while ((old = ps2_texhd_next_evicted()) != NULL)

@@ -69,6 +69,9 @@ typedef struct ps2_settings {
     int   texture_max_scale;      /* largest side, times the original's */
     int   record_seen_textures;   /* write _index/<id>_seen.csv (ps2_texseen.h) */
     int   texture_pack_autoscan;  /* look for changed packs every few seconds */
+    int   texture_panel_fix;      /* pack's pause-menu and radar shade: 0 as made,
+                                     1 flat, 2 flat on the pause menu only */
+    int   texture_ground_shade;   /* ground tiles keep the game's light and colour */
     int   scale_filter;
     float brightness;
     float contrast;

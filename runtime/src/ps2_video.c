@@ -3024,6 +3024,33 @@ static void native_pass(VkCommandBuffer cmd, vk_frame *fr, const vk_draw *d) {
     }
 }
 
+/* texture_panel_fix = 2: a texture with a second, flat version of its panel
+ * box (ps2_texhd_set_alt).  The pause menu stretches the box over most of the
+ * screen (about 300-410 of the game's 512 or 640 px), the radar over a small
+ * square (about 80-120 px, often with a scissor of its own, so the scissor is
+ * no measure): a draw whose vertices span more than 200 px takes the flat
+ * version, a narrower one the pack's. */
+#define PANEL_WIDE_PX 200.0f
+static u64 stat_panel_wide, stat_panel_narrow;
+static VkDescriptorSet draw_tex_set(const vk_draw *d, const ps2_vk_vertex *v, u32 nv) {
+    VkDescriptorSet s = tex_set_of(d->tex);
+    if (!s) return s;
+    VkDescriptorSet alt = tex_alt_set_of(d->tex);
+    if (!alt || !v || !d->count || d->first > nv || d->count > nv - d->first) return s;
+    float x0 = 1e30f, x1 = -1e30f;
+    for (u32 k = d->first; k < d->first + d->count; k++) {
+        if (v[k].x < x0) x0 = v[k].x;
+        if (v[k].x > x1) x1 = v[k].x;
+    }
+    float sw = (float)(d->scissor[1] - d->scissor[0] + 1);
+    int wide = x1 - x0 > PANEL_WIDE_PX;
+    if (wide ? !stat_panel_wide++ : !stat_panel_narrow++)
+        ps2_log("vk: first %s draw of the panel texture (%.0f px, scissor %.0f px): %s",
+                wide ? "wide" : "narrow", x1 - x0, sw,
+                wide ? "the flat version" : "the pack's version");
+    return wide ? alt : s;
+}
+
 static void snap_sprite_rows(ps2_vk_vertex *out) {
     for (u32 i = 0; i < rep_ndraws; i++) {
         const vk_draw *d = &rep_draws[i];
@@ -3565,7 +3592,7 @@ static void ov_compose(VkCommandBuffer cmd, vk_frame *fr) {
             bound = pipe;
         }
         sets[0] = d->tex != 0xFFFF && d->tex < ntextures && tex_set_of(d->tex)
-                ? tex_set_of(d->tex) : white_set;
+                ? draw_tex_set(d, r->v, r->nv) : white_set;
         if (d->tex_rt && d->tex_rt <= RT_SLOTS) {
             vk_target *t = &rts[d->tex_rt - 1];
             VkImageLayout l = d->tex_depth ? t->dlayout : t->layout;
@@ -4007,7 +4034,7 @@ static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
             if (rset) set = rset;
             else if (d->tex != 0xFFFF && d->tex < ntextures
                      && tex_set_of(d->tex))
-                set = tex_set_of(d->tex);
+                set = draw_tex_set(d, rep_verts, rep_nverts);
         }
 
         if (!cur_fb_w) {
@@ -5856,6 +5883,10 @@ void ps2_video_report(void) {
                 (unsigned long long)(TEXMEM_BLOCK >> 20), (double)used / (1024.0 * 1024.0),
                 (unsigned long long)stat_texmem_own);
     }
+    if (stat_panel_wide || stat_panel_narrow)
+        ps2_log("vk: panel texture: %llu wide draws used the flat version, %llu narrow ones "
+                "the pack's", (unsigned long long)stat_panel_wide,
+                (unsigned long long)stat_panel_narrow);
     if (stat_selfreads)
         ps2_log("vk: %llu draws read back the target they were drawing into",
                 (unsigned long long)stat_selfreads);
