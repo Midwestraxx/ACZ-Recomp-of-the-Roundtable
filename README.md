@@ -119,7 +119,7 @@ By default the runtime interprets the VU1 microprograms the game uploads. You ca
 
 ## Controls and menu
 
-Anything SDL sees as a gamepad should work; the keyboard defaults are the same as in the Ace Combat 5 port (arrows, X/S/Z/A, Q/E, 1/3, Enter, Right Shift) and can be rebound in the menu. **F4** (or clicking both sticks) opens the settings menu, **F11** or **Alt+Enter** toggles fullscreen, **Esc** quits or closes the menu.
+Anything SDL sees as a gamepad should work; the keyboard defaults are the same as in the Ace Combat 5 port (arrows, X/S/Z/A, Q/E, 1/3, Enter, Right Shift) and can be rebound in the menu. L1, R1, L2 and R2 all keep a trigger's analog travel, so with a controller's triggers bound to L1/R1 (Controller tab of the F4 menu) the triggers give analog throttle; bound to anything else, or on the keyboard, they stay digital, as before. (Thanks to JackerGamer's AC5 pull request #21 for the idea and the first implementation.) **F4** (or clicking both sticks) opens the settings menu, **F11** or **Alt+Enter** toggles fullscreen, **Esc** quits or closes the menu.
 
 The settings menu has tabs for Display, Rendering, Post-processing, Keyboard, Controller and Analog, as in the AC5 port, plus the AC Zero additions below. Everything that changes how the game looks or behaves beyond the original is **off by default**, with one exception: if you put files in `texture_replacements/`, they are used (switch off "Use replacement textures" to stop that).
 

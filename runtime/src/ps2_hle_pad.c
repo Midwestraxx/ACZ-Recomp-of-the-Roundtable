@@ -59,7 +59,7 @@ static ps2_pad_state *pad_play_buf;
 static u64 pad_play_n, pad_play_used;
 static int pad_io_ready;
 
-#define PAD_REC_MAGIC "PS2PAD1\0"
+#define PAD_REC_MAGIC "PS2PAD2\0"
 
 static void pad_io_init(void) {
     const char *rec, *play;
@@ -121,12 +121,24 @@ void ps2_pad_io_report(void) {
     }
 }
 
+/* A shoulder bit that came without a measured pressure (a tap shorter than a
+ * field, a mod's press) counts as fully pressed, as it did before the
+ * shoulders carried pressure. */
+static void pad_press_fill(ps2_pad_state *st, u16 added) {
+    if (((added >> PAD_L1) & 1) && !st->l1) st->l1 = 255;
+    if (((added >> PAD_R1) & 1) && !st->r1) st->r1 = 255;
+    if (((added >> PAD_L2) & 1) && !st->l2) st->l2 = 255;
+    if (((added >> PAD_R2) & 1) && !st->r2) st->r2 = 255;
+}
+
 void ps2_pad_latch(void) {
     int i;
+    u16 before[PS2_PAD_PORTS];
     pthread_mutex_lock(&pad_lock);
     for (i = 0; i < PS2_PAD_PORTS; i++) {
         ps2_pad_host[i] = pad_poll[i];
         ps2_pad_host[i].buttons |= pad_seen[i];
+        pad_press_fill(&ps2_pad_host[i], (u16)(pad_seen[i] & ~pad_poll[i].buttons));
         pad_seen[i] = pad_poll[i].buttons;
     }
     pad_latches++;
@@ -142,7 +154,10 @@ void ps2_pad_latch(void) {
             if (!(e && *e == '0')) ps2_finish("input recording ended");
         }
     }
+    for (i = 0; i < PS2_PAD_PORTS; i++) before[i] = ps2_pad_host[i].buttons;
     ps2_modapi_input(ps2_pad_host, PS2_PAD_PORTS);
+    for (i = 0; i < PS2_PAD_PORTS; i++)
+        pad_press_fill(&ps2_pad_host[i], (u16)(ps2_pad_host[i].buttons & ~before[i]));
     if (pad_rec_fp)
         fwrite(ps2_pad_host, sizeof(ps2_pad_state), PS2_PAD_PORTS, pad_rec_fp);
     if (PS2_ENV("PS2_PAD_DIAG")) {
@@ -367,8 +382,8 @@ void hle_scePad2Read(ps2_ctx *ctx) {
     d[11] = (buttons >> PAD_CIRCLE)   & 1 ? 255 : 0;
     d[12] = (buttons >> PAD_CROSS)    & 1 ? 255 : 0;
     d[13] = (buttons >> PAD_SQUARE)   & 1 ? 255 : 0;
-    d[14] = (buttons >> PAD_L1)       & 1 ? 255 : 0;
-    d[15] = (buttons >> PAD_R1)       & 1 ? 255 : 0;
+    d[14] = (buttons >> PAD_L1) & 1 ? ((st->buttons >> PAD_L1) & 1 ? st->l1 : 255) : 0;
+    d[15] = (buttons >> PAD_R1) & 1 ? ((st->buttons >> PAD_R1) & 1 ? st->r1 : 255) : 0;
     d[16] = (buttons >> PAD_L2) & 1 ? ((st->buttons >> PAD_L2) & 1 ? st->l2 : 255) : 0;
     d[17] = (buttons >> PAD_R2) & 1 ? ((st->buttons >> PAD_R2) & 1 ? st->r2 : 255) : 0;
     if (buf) ps2_put_mem(buf, d, sizeof(d));
