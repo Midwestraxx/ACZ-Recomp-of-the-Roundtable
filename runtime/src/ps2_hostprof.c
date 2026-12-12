@@ -52,7 +52,7 @@ static void *hp_main(void *unused) {
 }
 
 void ps2_host_prof_attach(const char *who) {
-    const char *e = getenv("PS2_PROFILE_HOST");
+    const char *e = PS2_DEVENV("PS2_PROFILE_HOST");
     if (!e || !*e || *e == '0' || hp_running) return;
     if ((strcmp(e, "ee") == 0) != (strcmp(who, "ee") == 0)) return;
     if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(),
@@ -72,7 +72,7 @@ void ps2_host_prof_attach(const char *who) {
 }
 
 void ps2_host_prof_report(void) {
-    const char *path = getenv("PS2_PROFILE_HOST_OUT");
+    const char *path = PS2_DEVENV("PS2_PROFILE_HOST_OUT");
     u64 base = (u64)(uintptr_t)GetModuleHandleW(NULL);
     FILE *f;
     if (!hp_running) return;

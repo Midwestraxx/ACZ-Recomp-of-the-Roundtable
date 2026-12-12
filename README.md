@@ -1,245 +1,164 @@
-# ps2recomp: Ace Combat 5
+# ACZ-Recomp-of-the-Roundtable
 
-A static recompilation of **Ace Combat 5: The Unsung War** (PS2, NTSC-U) for Windows.
+A static recompilation of Ace Combat Zero, maintained by [Midwestraxx](https://github.com/Midwestraxx). An unofficial fan project: it is not made or endorsed by the game's publisher, and it contains no game code or assets. You need your own copy of the game.
 
-The game's main CPU code isn't emulated. A Python tool reads the original executable and translates every function into C ahead of time. GCC then compiles that together with a runtime that stands in for the rest of the console: the GS (drawn through Vulkan), the VU vector units, SPU2 audio, the IPU for the movies, the IOP modules, memory cards and controllers. What you get at the end is a normal `ac5.exe`.
+## ps2recomp: Ace Combat Zero
 
-The graphics are native too. The 3D (the aircraft, the cockpit, terrain, ground objects, the sky and clouds) doesn't go through an emulated Graphics Synthesizer. The vector programs the game runs on the VU1 to transform and light its models have been rewritten as native code, and the geometry is drawn as real GPU meshes, with vertex shaders, mipmapped textures and anisotropic filtering. The flight HUD, the radar and the radio captions are drawn at your window's resolution, so they stay sharp at any size. Whatever the native renderer doesn't cover yet (the menus, the hangar, some effects) still goes through the emulated GS, into the same frame.
+A static recompilation of **Ace Combat Zero: The Belkan War** (PS2, NTSC-U, SLUS-21346) for Windows.
 
-The game is fully playable.
+The game's main CPU code isn't emulated. A Python tool reads the original executable and translates every function into C ahead of time. GCC then compiles that together with a runtime that stands in for the rest of the console: the GS (drawn through Vulkan), the VU vector units, SPU2 audio, the IPU for the movies, the IOP modules, memory cards and controllers. What you get at the end is a normal `aczero.exe`.
 
-There's no game code or assets in this repo. You bring your own copy of the game and the recompiler builds the C code from it on your machine, which is also why `generated/` is in `.gitignore`.
+There's no game code or assets in this repo. You bring your own copy of the game and the recompiler builds the C code from it on your machine, which is why `generated-zero/` is in `.gitignore`.
+
+## Credit: this is built on someone else's work
+
+This project is a derivative of **[ps2recomp: Ace Combat 5](https://github.com/sal063/Ace-Combat-5-Static-recompilation)** by **sal063** (GitHub: [sal063](https://github.com/sal063)), released under the Apache License 2.0. Nearly everything that makes this work comes from that project: the recompiler (`tools/ps2recomp/`), the VU1 recompiler, the runtime that stands in for the PS2 (GS on Vulkan, VU, SPU2, IPU, IOP, memory cards, pads), the native renderer, the settings menu, the mod layer, and the build system. Without it, this port would not exist.
+
+The first commit of this repository is the original project's code as of its commit `625ac19` ("Performence overhaul"). Our work sits on top of it as separate commits. Please star and support the original: <https://github.com/sal063/Ace-Combat-5-Static-recompilation>.
+
+This is an independent port. It is not affiliated with, reviewed by or endorsed by the original developer. See `NOTICE` for the full list of credits and third-party licences, and `docs/RELEASE_NOTES.md` for what was added.
+
+## Status
+
+Ace Combat Zero boots, reaches its menus, and flies missions. Saves are written and read back (the memory card needed AC Zero-specific timing fixes). It was tested on one Windows machine with a handful of missions; other missions, GPUs and drivers are untested. Speed is not perfect: heavy scenes can run in slow motion and some cutscenes lag the audio.
+
+Unlike the Ace Combat 5 port, AC Zero draws everything through the emulated GS and VU1 (the native renderer is switched off for it).
 
 ## What you need
 
-- **The game.** The US release, serial SLUS-20851, as an ISO or as the extracted disc files. Other regions won't work because the config files are tied to addresses in the US executable.
-- **64-bit Windows** and a GPU with a Vulkan driver. I build and play on Windows 10.
+- **The game.** The US release, serial SLUS-21346, as an ISO or as the extracted disc files. Other regions won't work because the config files are tied to addresses in the US executable.
+- **64-bit Windows** and a GPU with a Vulkan driver.
 - **[MSYS2](https://www.msys2.org)**, for GCC and SDL3. In the MSYS2 UCRT64 shell run:
 
   ```
   pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-pkgconf
   ```
 
-  It has to be GCC 15 or newer. The generated code relies on guaranteed tail calls (`[[gnu::musttail]]`), and with an older compiler you get a CMake warning and an exe that can run out of stack.
-- **CMake** 3.20 or newer, and **Ninja** (`pip install ninja` is the easiest way to get it).
-- **The [Vulkan SDK](https://vulkan.lunarg.com)**. The build uses its `glslc` to compile the shaders.
-- **Python 3.** Only the standard library is used, there's nothing to pip install. I'm on 3.12.
+  GCC 15 or newer is required (the generated code relies on `[[gnu::musttail]]`).
+- **CMake** 3.20 or newer, and **Ninja** (`pip install ninja`).
+- **The [Vulkan SDK](https://vulkan.lunarg.com)**, for `glslc`.
+- **Python 3**, standard library only.
 
-## Step 1: get the executable off the disc
+## The short way
 
-The recompiler only needs one file from the disc, `SLUS_208.51`, which is the game's main executable. It's in the root of the ISO. Mount the ISO in Explorer (double-click it) or open it with 7-Zip, and copy that file somewhere.
-
-Make sure it's the right one before going any further:
+A setup script does the steps below for you:
 
 ```powershell
-Get-FileHash .\SLUS_208.51 -Algorithm SHA256
+python tools/setup/setup_aczero.py --iso "C:\path\to\Ace Combat Zero - The Belkan War (USA).iso"
+```
+
+It reads your own ISO, checks the executable, recompiles, builds and packages the game. It stops with a clear message if something is missing. Options, the stages, time and disk estimates and troubleshooting are in [docs/SETUP.md](docs/SETUP.md). If you prefer to do it by hand, use the manual steps below.
+
+## The manual way
+
+### Step 1: get the executable off the disc
+
+The recompiler only needs one file, `SLUS_213.46`, the game's main executable, which is in the root of the ISO. Mount the ISO in Explorer or open it with 7-Zip, and copy that file somewhere.
+
+Check it:
+
+```powershell
+Get-FileHash .\SLUS_213.46 -Algorithm SHA256
 ```
 
 You should get:
 
 ```
-C3594227605307806592416DBD723BF5771952E279EE281A40DA305426667385
+34EE58CA92A6E8913AA84B6DC5AF3534B878A44CA4E33173E962C6090EA243C1
 ```
 
-The file should also be exactly 3,634,092 bytes. If the hash doesn't match, stop here. You've got a different region or a modified executable, and the recompile won't line up with the config files.
+and the file should be exactly 3,293,064 bytes. If not, stop: you have a different region or a modified executable, and the config files won't line up.
 
-Keep the ISO around. The executable is just the code, the game still loads its models, textures, sound and movies off the disc while you play.
+Keep the ISO. The executable is only the code; models, textures, sound and movies are loaded from the disc while you play.
 
-## Step 2: set up a terminal
+### Step 2: recompile and build
 
-Everything from here on is PowerShell, run from the root of this repo. Put MSYS2's UCRT64 `bin` folder at the front of your PATH first, so CMake can find `gcc` and `pkg-config`:
+From the root of this repo, in PowerShell:
 
 ```powershell
-$env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+powershell -File scripts\build_zero.ps1 -Elf "C:\path\to\SLUS_213.46"
 ```
 
-That only applies to the window you're in. Change the path if MSYS2 isn't installed in `C:\msys64`. If you only just installed the Vulkan SDK, open a new terminal so it picks up the `VULKAN_SDK` variable.
+It checks the hash again, recompiles into `generated-zero/`, configures CMake with `-DPS2_GAME=aczero`, builds `build/zero/aczero.exe`, copies the DLLs it needs, and builds the double-click launcher `AceCombatZero.exe`. The script assumes MSYS2 is in `C:\msys64`; edit it if not. Building takes a while (every generated file is one huge function).
 
-## Step 3: recompile
+The recompiler call it runs is:
 
 ```powershell
 $env:PYTHONPATH = "tools"
-python -m ps2recomp "C:\path\to\SLUS_208.51" -o generated `
-    --ida-db config/ida_db.json `
-    --ida-seeds config/ida_seeds.json `
-    --symbols config/sdk_symbols.json `
-    --symbols config/manual_symbols.json `
-    --overrides config/overrides.json `
-    --hooks config/hooks.json
+python -m ps2recomp "C:\path\to\SLUS_213.46" -o generated-zero `
+    --ida-db config/zero/ida_db.json --ida-seeds config/zero/ida_seeds.json `
+    --symbols config/zero/sdk_symbols.json --symbols config/zero/manual_symbols.json `
+    --overrides config/zero/overrides.json --hooks config/zero/hooks.json
 ```
 
-This takes about 15 seconds, and the last line should be:
+Use all of those flags: the overrides replace SDK functions that talk to hardware a PC doesn't have, and the game doesn't work without them. The config files are address and name tables for the US executable, not game code.
 
-```
-emitted 10742 functions into 43 files in 15.0s
-```
-
-(the time will be different for you). That gives you a `generated/` folder of about 50 MB:
-
-- `ps2_code_0000.c` through `ps2_code_0042.c`: the recompiled functions
-- `ps2_func_table.c` and `ps2_funcs.h`: the address to function table the runtime dispatches through
-- `ps2_symbols.c`: names for the functions that have one
-- `ps2_image.bin`: the executable's memory image, which the runtime loads at startup (`ps2_image.c` just records where it goes and how big it is)
-
-Use all of those flags. There's a shorter version with only `--ida-db` sitting in an error message in `CMakeLists.txt`, don't go by that one. It does produce code that compiles, but it leaves out the overrides and hooks, and the game won't work without them. The overrides replace SDK functions that talk to hardware the PC doesn't have (SIF RPC, the CD drive, the pads and so on) with native handlers in `runtime/src/ps2_hle_*.c`. Recompile those faithfully and the game just sits there waiting on hardware that never answers.
-
-The rest, in short:
-
-- `ida_db.json` and `ida_seeds.json` are function boundaries and entry points exported from IDA. When I tested the recompiler on the SDK sample programs, it found roughly two thirds of the functions on its own and about 97% with the IDA data.
-- `sdk_symbols.json` names the PS2 SDK functions linked into the game, found by signature matching. `manual_symbols.json` is the handful the matcher couldn't place.
-- `hooks.json` hangs native handlers off a few of the game's own functions (scene changes, file opens, sound loading, the radio queue). They run first, then the original code carries on as normal.
-
-If you want to actually read the output, add `--comments`. Every line then gets the original MIPS instruction written next to it. The files come out about half again as big, but the code is exactly the same.
-
-## Step 4: build
+### Step 3: play
 
 ```powershell
-cmake -S . -B build/gcc -G Ninja -DCMAKE_BUILD_TYPE=Release `
-    -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe `
-    -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/c++.exe
-cmake --build build/gcc
+scripts\play_zero.bat "C:\path\to\Ace Combat Zero - The Belkan War (USA).iso"
 ```
 
-The shaders get compiled into a `shaders` folder right next to `ac5.exe`, and that's where the game looks for them. If you ever move the exe somewhere else, take that folder with it.
-
-Give it some time. Every generated file is basically one gigantic function and GCC takes its time with them. It takes me 3 to 5 minutes on a 12-thread CPU. There shouldn't be any warnings.
-
-When it's done you'll have:
-
-- `build/gcc/ac5.exe`: the game
-- `build/gcc/shaders/`: the compiled shaders
-- `build/gcc/gsreplay.exe`: a dev tool that replays graphics captures, not needed to play
-
-## Step 5: play
-
-Still in the repo root:
+or directly:
 
 ```powershell
-.\build\gcc\ac5.exe --data generated --disc "C:\path\to\Ace Combat 5 - The Unsung War (USA) (En,Ja).iso" --watchdog 0
+.\build\zero\aczero.exe --data generated-zero --disc "C:\path\to\game.iso" --watchdog 0
 ```
 
-- `--data` is the folder that has `ps2_image.bin` in it, so `generated`.
-- `--disc` takes the ISO or a folder with the extracted disc.
-- `--watchdog 0` switches the watchdog off. Normally the runtime gives up if the game hasn't delivered a frame in 10 seconds. That's useful when something's hung during debugging, not so much when you're playing.
-
-The window stays black for about 20 seconds before the first picture. That's normal, give it a moment. The log goes to stderr. In PowerShell 7 you can save it by sticking `2> ac5_log.txt` on the end. The older Windows PowerShell 5.1 mangles stderr when you redirect it like that, so if that's what you have, run the same command from `cmd` instead. `--verbose` makes it log a lot more (and it really is a lot).
-
-If you start `ac5.exe` from anywhere other than that terminal (double-clicking it in Explorer, say), Windows won't be able to find the SDL3 and pthread DLLs. Copy `SDL3.dll` and `libwinpthread-1.dll` from `C:\msys64\ucrt64\bin` into `build\gcc`, next to `ac5.exe`, and it'll start from anywhere. `vulkan-1.dll` already comes with your graphics driver. Keep in mind it still needs `--data` and `--disc`, so a shortcut with those arguments filled in is the easiest way to launch it outside a terminal.
+For a double-click start, put the full path of your ISO (or extracted disc folder) on the first line of a file named `disc_path.txt` in the repo root and run `AceCombatZero.exe`. The log goes to `aczero_log.txt`.
 
 Where your stuff goes:
 
-- Saves are written to a `saves` folder inside whatever folder you started the game from. The memory card files get created the first time the game touches them. Set `PS2_SAVE_DIR` if you want them somewhere else. These are this runtime's own format, not PCSX2 memory cards, so you can't bring saves over from an emulator.
-- Settings are saved to `ac5_settings.ini` next to `ac5.exe`.
-- Compiled graphics pipelines are cached in `ac5_pipelines.cache` and `ac5_pipelines.keys` next to `ac5.exe`, so a state that was compiled once doesn't cause a stutter the next time it shows up. Deleting them is harmless, they just get rebuilt.
+- Saves: `saves-aczero/` (this runtime's own memory card format, not PCSX2 cards). `PS2_SAVE_DIR` moves them.
+- Settings: `aczero_settings.ini` next to `aczero.exe`.
+- Pipeline cache: `aczero_pipelines.*` next to `aczero.exe`. Deleting it is harmless.
 
-### Controls
+### Optional: recompile the VU1 programs too
 
-Controllers go through SDL, so anything SDL recognizes as a gamepad should just work. Buttons map by position: the bottom face button is Cross, right is Circle, left is Square, top is Triangle. Bumpers are L1/R1, triggers are L2/R2, clicking the sticks gives L3/R3, and Back and Start are Select and Start.
+By default the runtime interprets the VU1 microprograms the game uploads. You can record the ones it really uses and compile them to C, which is faster. Run `scripts\capture_vu1.bat`, play through the slow scenes, close the game, then follow "VU1 programs" in [docs/SETUP.md](docs/SETUP.md). The result lives in `generated-zero/` and must never be shared.
 
-Keyboard defaults:
+## Controls and menu
 
-| PS2 | Keyboard |
-| --- | --- |
-| D-pad | Arrow keys |
-| Cross, Circle, Square, Triangle | X, S, Z, A |
-| L1, R1 | Q, E |
-| L2, R2 | 1, 3 |
-| Left stick | Numpad 8, 4, 2, 6 (W also works for up) |
-| Start, Select | Enter, Right Shift |
+Anything SDL sees as a gamepad should work; the keyboard defaults are the same as in the Ace Combat 5 port (arrows, X/S/Z/A, Q/E, 1/3, Enter, Right Shift) and can be rebound in the menu. **F4** (or clicking both sticks) opens the settings menu, **F11** or **Alt+Enter** toggles fullscreen, **Esc** quits or closes the menu.
 
-You can rebind all of it in the settings menu.
+The settings menu has tabs for Display, Rendering, Post-processing, Keyboard, Controller and Analog, as in the AC5 port, plus the AC Zero additions below. Everything that changes how the game looks or behaves beyond the original is **off by default**, with one exception: if you put files in `texture_replacements/`, they are used (switch off "Use replacement textures" to stop that).
 
-Other keys:
+- **Rendering and Post-processing**: internal resolution, texture and anisotropic filtering, FXAA, sharpening, debanding (Off / Normal / Strong, off by default), an experimental ambient occlusion (off by default), colour controls, texture dumping (off by default) and texture replacement (on, with no effect until you add files; see below).
+- **Timing tab (experimental)**: for tracking down jitter. "Wait for graphics at the end of each frame", "Graphics may run behind by 1 or 2 frames" (2 is the usual), "Separate graphics thread" (on by default; needs a restart), "Keep drawing from skipped pictures (risky)", and "Choose the shown picture in step with graphics". A button returns to the usual timing. Hidden test runs showed more even pictures with some of these, but nothing is proven in live play.
+- **Trial tab (experimental, all off)**: "Smaller transparency copies" and "Skip repeated texture conversion" (speed trials, matched on the routes tested only), "Fix black edges around trees (ambient occlusion)" (a draft), and "Fix jet jumping in replays" (found in one replay of one mission). Each change is written to the log with the time.
+- Developer tools (screenshots, frame captures, traces, developer keys) are only in a developer build (`cmake -DPS2_DIAG=ON`).
 
-- **F4** opens and closes the settings menu
-- **F11** or **Alt+Enter** toggles fullscreen
-- **Esc** quits, or closes the settings menu if it's open
-- **F6 to F10** are debugging hotkeys (captures and state dumps), you can ignore them
+Replacement texture packs are optional, are not part of this repo and are never shared by it. If you download one (for example a community PCSX2 pack, or the ACZero Enhancer ground tiles), put it in its own folder inside `texture_replacements/`. [docs/TEXTURE_PACKS.md](docs/TEXTURE_PACKS.md) explains where packs go, the names and sizes they need, which pack wins, and how to check a pack with `tools/texpacks/texpack_check.py`; the credits are in `NOTICE`.
 
-## Mods
+The widescreen option exists in the menu but is unavailable for AC Zero in this release.
 
-Mods go in a `mods` folder in whatever folder you start the game from, one folder per mod. Nothing gets repacked or rebuilt. The game reads its files through a layered file system, and a mod is just another layer on top of the disc. That works the same with the ISO and with extracted disc files.
+## Known issues
 
-A mod can:
+- Slow motion in heavy scenes and lagging cutscenes on some machines. None of the Trial options is proven to fix it.
+- In a Replay a jet can snap to a wrong heading for a few frames. The Trial switch above stops it in the one replay it was tested on.
+- The native renderer, widescreen and the AC5-specific mod hooks do not apply to AC Zero.
+- The IOP and RPC side was checked by reading code, not against hardware.
+- The Ace Combat 5 build target remains in the tree but was not rebuilt or tested for this release.
 
-- replace files, including files inside `DATA.PAC`, by dropping them in its `files/` folder under the name the game uses for them
-- change the game's named tuning values with a `params.txt`
-- apply PCSX2 `.pnach` patches that change data (code patches can't work on recompiled code, and get refused with a message)
-- run Lua scripts that hook the game's functions, read and write its memory, react to frames and scene changes, and rewrite the controller input
-- run native code from a DLL, but only if its `mod.toml` says `native = true`
+## Reporting problems
 
-`mods/README.md` explains all of it. The Lua API is `runtime/include/ac5mod.h`, and that header stays documented on purpose.
-
-To name files inside `DATA.PAC` you need `config/pac_names.txt`, which is already in the repo. If you want to rebuild it, `python -m modkit.export_names` generates it from `datapack.bin` in the PS4 release. `python -m modkit extract` pulls files out of the archive under the same names, so you have something to start from. Both need `PYTHONPATH` pointing at `tools`.
-
-If the game misbehaves, set `PS2_NO_MODS=1` first. That turns the whole mod layer off, and if the problem is still there, it isn't a mod. `PS2_MOD_DIR` loads mods from a different folder. The log ends with a summary of every mod, conflict, hook and patch.
-
-`tests/mods` has the mods I test the mod layer with. `python tools/make_test_mods.py` adds the ones that need files from your own disc, because those can't be in the repo.
-
-## Optional: recompile the VU1 microprograms as well
-
-The PS2's VU1 runs small vector programs that the game uploads to it while it's running. They aren't in the executable as code, so `ps2recomp` never sees them. The ones the native renderer has replaced never run at all, and by default the runtime interprets the rest. You can record the ones the game really uses and compile those to C too, which is faster for whatever the native renderer doesn't cover yet.
-
-1. Record them. Set the census variable and play like normal:
-
-   ```powershell
-   $env:PS2_VU_CENSUS = "1"
-   .\build\gcc\ac5.exe --data generated --disc "C:\path\to\game.iso" --watchdog 0
-   ```
-
-   Get through the menus and into a mission, because some of the programs only get uploaded once you're actually flying. A short run that never leaves the menus only records the menu programs. Quit with Esc when you're done, and on the way out it writes `out\vu_programs\` (a `manifest.json` plus a `.bin` for each program).
-
-2. Turn them into C. `PYTHONPATH` still needs to point at `tools` for this:
-
-   ```powershell
-   Remove-Item Env:PS2_VU_CENSUS
-   python -m vurecomp --programs out/vu_programs -o generated/ps2_vu1_progs.inc
-   ```
-
-   `python -m vurecomp --programs out/vu_programs --stats` shows what got recorded, if you're curious.
-
-3. Rebuild. There's a catch here: Ninja won't notice the new file on its own, because `ps2_vu.c` only includes it if it exists and nothing depended on it before. A plain `cmake --build` just says "no work to do". Touch `ps2_vu.c` first so it gets recompiled:
-
-   ```powershell
-   (Get-Item runtime\src\ps2_vu.c).LastWriteTime = Get-Date
-   cmake --build build/gcc
-   ```
-
-Next time the game draws something with the VU1, the log should get a line like `vu1: 15 recompiled microprograms available` (15 is what a census through a full mission gave me, yours depends on how far you played). If you ever want to compare against the interpreter, set `PS2_VU_RECOMP=0`.
-
-## Regenerating the config files
-
-You don't need to. Everything in `config/` is already generated and committed, so you don't need IDA or the PS2 SDK to build. If you want to redo them anyway:
-
-- `tools/ida/export_db.py` and `tools/ida/export_seeds.py` are IDA scripts that produce `ida_db.json` and `ida_seeds.json`.
+Open an issue on this project's page with: your Windows version, GPU and driver, the exact steps, and `aczero_log.txt` from the failing run (it contains no game data). Please do not attach game files, ISOs, saves from a ripped disc, or screenshots of copyrighted assets you do not want to share. If it works on the AC5 side only, report it to the original project instead.
 
 ## What's in here
 
-- `tools/ps2recomp/`: the recompiler (ELF in, C out)
-- `tools/vurecomp/`: the VU1 microprogram recompiler
-- `tools/`: test and check scripts
-- `runtime/`: everything that stands in for the console, plus the settings menu and the mod layer
-- `runtime/src/rn/`: the native renderer
-- `runtime/shaders/`: the GLSL shaders, compiled at build time
-- `config/`: the IDA export, symbol tables, overrides and hooks
-- `third_party/imgui/`: Dear ImGui, used for the settings menu
-- `third_party/lua/`: Lua 5.4.9, used for mod scripts
-- `tools/modkit/`: reads `DATA.PAC` by file name
-- `mods/`: where mods go, see `mods/README.md`
-- `tests/mods/`: the mods the mod layer is tested with
-- `generated/`: the recompiler's output, which you create in step 3
-
-## Troubleshooting
-
-- **CMake says `Cannot find source file: .../generated/ps2_func_table.c`.** You haven't done step 3 yet, or the output went somewhere other than `generated`.
-- **CMake can't find Vulkan, `sdl3` or `glslc`.** Either the PATH line from step 2 didn't run in that window, the MSYS2 packages or the Vulkan SDK aren't installed, or the terminal was already open when you installed the SDK.
-- **CMake warns that the compiler has no musttail attribute.** Your GCC is too old, you need 15 or newer.
-- **ac5.exe won't start and complains about a missing DLL.** See the DLL note in step 5.
-- **The log says `vk: cannot open shader`.** The `shaders` folder isn't next to `ac5.exe` anymore. Put it back, or set `PS2_SHADER_DIR` to wherever the `.spv` files are.
-- **The game quits by itself with `==== WATCHDOG: the guest delivered no field for 10 seconds`.** You left out `--watchdog 0`.
+- `tools/ps2recomp/`, `tools/vurecomp/`, `tools/modkit/`: the recompiler, the VU1 recompiler and the archive reader (from the original project)
+- `runtime/`: everything that stands in for the console, the settings menu and the mod layer; `runtime/shaders/` are the GLSL shaders, compiled at build time
+- `config/`: the original project's AC5 tables; `config/zero/`: the tables for AC Zero (function boundaries, SDK symbols, overrides, hooks)
+- `tools/zero_analysis/`, `tools/port_symbols/`, `analysis/`: how the AC Zero tables were produced from the AC5 ones
+- `tools/launcher/`: the double-click launcher; `scripts/`: build, play and capture helpers
+- `tools/debug/`: development helpers behind one entry point, `python tools/debug/dev.py --help`
+- `docs/`: the setup guide, texture pack guide, release notes and content audit
+- `CODING_RULES.md`: where code goes, the `PS2_DIAG` rule, tests, and keeping game data out of the repo
+- `third_party/`: Dear ImGui, Lua, xxHash
+- `mods/`: where mods go, see `mods/README.md` (inherited from the original project)
 
 ## Legal
 
-Ace Combat is a trademark of Bandai Namco Entertainment. This project isn't affiliated with or endorsed by them in any way. No game files are included, and I won't share any, so please don't ask.
+Ace Combat is a trademark of Bandai Namco Entertainment. This project isn't affiliated with or endorsed by them. No game files, textures or screenshots are included, and none will be shared.
 
-The code in this repo is released under the Apache License 2.0, see `LICENSE`. Dear ImGui is MIT licensed and keeps its own license in `third_party/imgui/LICENSE.txt`. Lua is MIT licensed too, see `third_party/lua/LICENSE.html`.
+The code is released under the Apache License 2.0, see `LICENSE`. Third-party components keep their own licences, see `NOTICE`.

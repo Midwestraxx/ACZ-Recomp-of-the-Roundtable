@@ -3,8 +3,13 @@
 #include "ps2_statecap.h"
 #include "ps2_capture.h"
 #include "ps2_vk.h"
+#include "ps2_diag.h"
 #include "ps2_settings.h"
 #include "ps2_ui.h"
+#include "ps2_texdump.h"
+#include "ps2_texhd.h"
+#include "ps2_texrep.h"
+#include "ps2_vk_internal.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -13,6 +18,9 @@
 #include <pthread.h>
 #include <errno.h>
 #include <time.h>
+
+#include "ps2_game.h"
+
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -23,88 +31,12 @@ void ps2_pad_publish(int port, const ps2_pad_state *st);
 
 #define VK_MAX_VERTS    (1u << 20)
 #define VK_MAX_DRAWS    (1u << 16)
-#define VK_MAX_TEXTURES 8192
-#define VK_TEX_BYTES    (512u << 20)
-
-typedef struct {
-    u32 seq;
-    u16 topology;
-    u16 tex;
-    u32 first, count;
-    u32 frag_flags;
-    u32 blend;
-    u32 fix;
-    u32 depth;
-    float tex_w, tex_h;
-    u32 fogcol;
-    s32 scissor[4];
-    u32 fb_w, fb_h;
-    u16 rt;
-    u16 tex_rt;
-    u16 tex_depth;
-    u16 tex_self;
-    u16 date;
-    u32 wrap;
-    u16 minu, maxu, minv, maxv;
-    u16 zrt;
-    u16 emitter;
-    u16 native;
-    u16 npoint;
-    float nbox[4];
-    float nsun_z;
-    u32 mvbase, mblock;
-    u16 mcull;
-} vk_draw;
-
-typedef struct {
-    u64 key;
-    u32 hash;
-    u32 w, h;
-    u8 *rgba;
-    u8 *rgba_alt;
-    u32 vram_base, vram_size;
-    u32 generation;
-    int uploaded_gen;
-    u32 rec_seq;
-    u32 levels;
-    VkImage image;
-    VkDeviceMemory memory;
-    VkImageView view;
-    VkDescriptorSet set;
-} vk_texture;
 
 static ps2_vk_vertex *rec_verts;
 static vk_draw       *rec_draws;
 static u32 rec_nverts, rec_ndraws;
 static int rec_overflow;
 
-static vk_texture textures[VK_MAX_TEXTURES];
-static u32 ntextures;
-
-#define TEX_HASH 4096u
-static s32 tex_head[TEX_HASH], tex_tail[TEX_HASH], tex_next[VK_MAX_TEXTURES];
-static int tex_index_ready;
-
-static u32 tex_bucket(u64 key) { return (u32)((key * 0x9E3779B97F4A7C15ull) >> 52); }
-
-static s32 tex_first(u64 key) {
-    if (!tex_index_ready) return -1;
-    return tex_head[tex_bucket(key)];
-}
-
-static void tex_index_add(u32 i) {
-    u32 b;
-    if (!tex_index_ready) {
-        for (u32 k = 0; k < TEX_HASH; k++) tex_head[k] = tex_tail[k] = -1;
-        tex_index_ready = 1;
-    }
-    b = tex_bucket(textures[i].key);
-    tex_next[i] = -1;
-    if (tex_tail[b] >= 0) tex_next[tex_tail[b]] = (s32)i;
-    else tex_head[b] = (s32)i;
-    tex_tail[b] = (s32)i;
-}
-static size_t tex_bytes;
 
 static pthread_mutex_t list_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t gpu_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -120,21 +52,22 @@ static int in_modal_redraw;
 static volatile int window_minimised;
 #define VK_WAIT_NS (100ull * 1000ull * 1000ull)
 static int want_fullscreen;
-static u32 present_x, present_y, present_w = 640, present_h = 448;
+u32 present_x, present_y, present_w = 640, present_h = 448;
 static u32 present_rt;
 static int present_blank;
 static u32 debug_solid;
 static u64 trace_frame;
 
-static u64 stat_frames, stat_draws, stat_verts, stat_texuploads;
+u64 stat_frames;
+static u64 stat_draws, stat_verts, stat_texuploads;
 float ps2_vk_display_aspect = 4.0f / 3.0f;
 static u64 stat_selfreads;
 static u64 vk_mono_ns(void);
 static u64 speed_pipe_ns, speed_pipe_n;
-static int renderer_speed_enabled(void) {
+int renderer_speed_enabled(void) {
     static int enabled = -1;
     if (enabled < 0) {
-        const char *e = getenv("PS2_SPEED_LOG");
+        const char *e = PS2_DEVENV("PS2_SPEED_LOG");
         enabled = e && atoi(e) != 0;
     }
     return enabled;
@@ -183,14 +116,18 @@ static void renderer_speed_sample(const u64 *ns, int submitted) {
 
 static int env_show_rt = -1, env_present_mode = -1;
 static int env_flag(const char *name) {
+#if PS2_DIAG
     const char *v = getenv(name);
     return v ? (int)strtol(v, NULL, 0) : -1;
+#else
+    (void)name; return -1;
+#endif
 }
 
-static u32 tex_rec_seq = 2;
+u32 tex_rec_seq = 2;
 
-static ps2_vk_vertex *rep_verts;
-static vk_draw       *rep_draws;
+ps2_vk_vertex *rep_verts;
+vk_draw       *rep_draws;
 
 #define LIST_SLOTS 3
 static ps2_vk_vertex *slot_verts[LIST_SLOTS];
@@ -215,9 +152,22 @@ static u64 stat_mesh_draws, stat_mesh_overflow, stat_mesh_mat;
 static ps2_vk_vertex *pub_verts;
 static vk_draw       *pub_draws;
 static u32            pub_nverts, pub_ndraws;
-static u32 rep_nverts, rep_ndraws;
+u32 rep_nverts, rep_ndraws;
 
-#define FRAMES_IN_FLIGHT 3
+/* A list can hold several fields when the renderer is behind (see
+ * ps2_vk_present).  A mark is the draw count at the end of an earlier field. */
+#define LIST_MAX_FIELDS 4
+static u32 slot_mark[LIST_SLOTS][LIST_MAX_FIELDS];
+static u32 slot_nmarks[LIST_SLOTS];
+static const u32 *pub_mark, *rep_mark;
+static u32 pub_nmarks, rep_nmarks;
+static u64 stat_kept, stat_kept_waits, stat_lost_lists, stat_lost_draws;
+/* Index of the current field's first draw in the list being recorded. */
+static u32 rec_field_start(void) {
+    u32 n = slot_nmarks[rec_slot];
+    return n ? slot_mark[rec_slot][n - 1] : 0u;
+}
+
 #define RT_MAX 2048u
 #define OV_MAX_DRAWS 16384u
 #define OV_MAX_VERTS (1u << 18)
@@ -248,7 +198,7 @@ static SDL_Window *window;
 static char window_title[128];
 static VkInstance inst;
 static VkPhysicalDevice phys;
-static VkDevice dev;
+VkDevice dev;
 static VkQueue queue;
 static u32 qfamily;
 static u32 gpu_timestamp_bits;
@@ -264,36 +214,10 @@ static VkCommandPool cmdpool;
 static vk_frame frames[FRAMES_IN_FLIGHT];
 static u32 frame_index;
 
-#define RT_SLOTS 32
-typedef struct {
-    VkImage color, depth;
-    VkDeviceMemory cmem, dmem;
-    VkImageView cview, dview;
-    VkDescriptorSet set;
-    VkDescriptorSet dset;
-    VkImage snap;
-    VkDeviceMemory smem;
-    VkImageView sview;
-    VkDescriptorSet sset;
-    VkImageLayout slayout;
-    int snap_valid;
-    int snap_ever;
-    s32 sdx0, sdy0, sdx1, sdy1;
-    int created;
-    int drawn;
-    int dclear;
-    VkImage fimg;
-    VkDeviceMemory fmem;
-    VkImageView fview;
-    VkDescriptorSet fset;
-    VkImageLayout flayout;
-    VkImageLayout layout;
-    VkImageLayout dlayout;
-} vk_target;
-static vk_target rts[RT_SLOTS];
-static u32 rt_w = 640, rt_h = 448;
+vk_target rts[RT_SLOTS];
+u32 rt_w = 640, rt_h = 448;
 #define RT_SCALE_MAX 8u
-static u32 rt_scale = 1;
+u32 rt_scale = 1;
 static u32 auto_scale_target = 1;
 static u32 scale_failed;
 static u32 max_image_dim = 4096;
@@ -303,7 +227,8 @@ static u32 choose_scale(u32 need_w, u32 need_h);
 
 static VkDescriptorPool despool;
 static VkDescriptorSetLayout deslayout;
-static VkPipelineLayout gs_layout, present_layout;
+static VkPipelineLayout gs_layout;
+VkPipelineLayout present_layout;
 static VkShaderModule gs_vs, gs_fs, present_vs, present_fs;
 static VkShaderModule mesh_vs, mesh_fs;
 static VkDescriptorSetLayout mesh_slayout;
@@ -324,7 +249,8 @@ static u64 stat_native_draws, stat_native_vis, stat_native_vis_kept, stat_native
 static vk_target *cur_zt;
 static VkSampler sampler;
 static VkSampler sampler_point;
-static VkSampler sampler_mip;
+VkSampler sampler_mip;
+VkSampler sampler_hd_clamp;   /* sampler_mip, edges clamped */
 static int sampler_aniso;
 static float max_aniso;
 static VkDescriptorSet white_set;
@@ -339,7 +265,7 @@ static int draw_limit_read;
 
 static u32 want_draw_limit(void) {
     if (!draw_limit_read) {
-        const char *e = getenv("PS2_DRAW_LIMIT");
+        const char *e = PS2_DEVENV("PS2_DRAW_LIMIT");
         draw_limit_read = 1;
         draw_limit = e ? (u32)strtoul(e, NULL, 0) : 0u;
         if (draw_limit) ps2_log("vk: PS2_DRAW_LIMIT=%u -- replaying only the "
@@ -353,15 +279,6 @@ static VkDeviceMemory depth_mem;
 static void *depth_ptr;
 static VkDeviceSize depth_capacity;
 static u32 depth_w, depth_h;
-static int depth_dump_on = -1;
-
-static int want_depth_dump(void) {
-    if (depth_dump_on < 0) {
-        const char *e = getenv("PS2_DUMP_DEPTH");
-        depth_dump_on = (e && *e && *e != '0') ? 1 : 0;
-    }
-    return depth_dump_on;
-}
 
 static VkBuffer read_buf;
 static VkDeviceSize read_capacity;
@@ -374,8 +291,8 @@ static void *swap_ptr;
 static u32 swap_w, swap_h;
 
 static VkPhysicalDeviceMemoryProperties memprops;
-static int vk_ready;
-static int rendering_open;
+int vk_ready;
+int rendering_open;
 
 typedef struct { u64 key; VkPipeline pipe; } vk_pipe_entry;
 #define PIPE_MAX  2048u
@@ -410,13 +327,28 @@ typedef struct {
     u32   mesh_pad;
 } gs_push;
 
-typedef struct { float map[4]; float bound[4]; float opts[4]; float grade[4]; } present_push;
+
+/* Debug view of scene depth (F3 cycles, F2 picks the buffer; PS2_DEPTH_VIEW=1|2
+ * starts a developer build in a mode).  Values match what present.frag reads from grade.w. */
+enum { DEPTH_VIEW_OFF, DEPTH_VIEW_GREY, DEPTH_VIEW_BANDS, DEPTH_VIEW_MODES };
+static int depth_view_mode = -1;
+static int depth_view_pick = -1;      /* target slot, or -1 to choose */
+u32 depth_view_auto;           /* depth target the 3D scene used most */
+static int depth_view_log;            /* list the next frame's depth writes */
+
+static int depth_view(void) {
+    if (depth_view_mode < 0) {
+        int v = ps2_diag_depth_view_start();
+        depth_view_mode = v > 0 && v < DEPTH_VIEW_MODES ? v : DEPTH_VIEW_OFF;
+    }
+    return depth_view_mode;
+}
 
 #define VKCHK(x) do { VkResult _r = (x); if (_r != VK_SUCCESS) { \
     ps2_log("vk: %s failed (%d) at %s:%d", #x, (int)_r, __FILE__, __LINE__); \
     return -1; } } while (0)
 
-static u32 find_mem(u32 bits, VkMemoryPropertyFlags want) {
+u32 find_mem(u32 bits, VkMemoryPropertyFlags want) {
     for (u32 i = 0; i < memprops.memoryTypeCount; i++)
         if ((bits & (1u << i)) &&
             (memprops.memoryTypes[i].propertyFlags & want) == want)
@@ -424,7 +356,7 @@ static u32 find_mem(u32 bits, VkMemoryPropertyFlags want) {
     return 0xFFFFFFFFu;
 }
 
-static int make_buffer(VkDeviceSize size, VkBufferUsageFlags usage,
+int make_buffer(VkDeviceSize size, VkBufferUsageFlags usage,
                        VkMemoryPropertyFlags props, VkBuffer *buf,
                        VkDeviceMemory *mem, void **map) {
     VkBufferCreateInfo bi;
@@ -538,7 +470,7 @@ static void barrier_flush(VkCommandBuffer cmd, const VkImageMemoryBarrier2 *b,
     vkCmdPipelineBarrier2(cmd, &di);
 }
 
-static void barrier(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect,
+void barrier(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect,
                     VkImageLayout from, VkImageLayout to,
                     VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
                     VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess) {
@@ -698,12 +630,16 @@ static void translate_blend(u32 a, u32 b, u32 c, u32 d,
 static int vk_no_ztest = -1, vk_no_fog = -1;
 
 static int vk_env_flag(const char *name, int *cache) {
+#if PS2_DIAG
     if (*cache < 0) {
         const char *e = getenv(name);
         *cache = (e && *e && *e != '0') ? 1 : 0;
         if (*cache) ps2_log("vk: %s is set -- this is a diagnostic override", name);
     }
     return *cache;
+#else
+    (void)name; (void)cache; return 0;
+#endif
 }
 
 static VkCompareOp compare_of_ztst(u32 z) {
@@ -915,7 +851,7 @@ static const char *pipe_cache_prefix(char *buf, size_t cap) {
     if (e && *e == '0' && !e[1]) return NULL;
     if (e && *e) { snprintf(buf, cap, "%s", e); return buf; }
     base = SDL_GetBasePath();
-    snprintf(buf, cap, "%sac5_pipelines", base ? base : "");
+    snprintf(buf, cap, "%s" PS2_GAME_PIPELINE_FILE, base ? base : "");
     return buf;
 }
 
@@ -1192,7 +1128,7 @@ static VkResult make_linear_sampler(VkSampler *out, int aniso) {
     return vkCreateSampler(dev, &sci, NULL, out);
 }
 
-static VkDescriptorSet alloc_set_s(VkImageView view, VkSampler smp) {
+VkDescriptorSet alloc_set_s(VkImageView view, VkSampler smp) {
     VkDescriptorSetAllocateInfo ai;
     VkDescriptorSet set = VK_NULL_HANDLE;
     VkDescriptorImageInfo di;
@@ -1222,7 +1158,7 @@ static VkDescriptorSet alloc_set(VkImageView view) {
     return alloc_set_s(view, sampler);
 }
 
-static void rebind_set_s(VkDescriptorSet set, VkImageView view, VkSampler smp) {
+void rebind_set_s(VkDescriptorSet set, VkImageView view, VkSampler smp) {
     VkDescriptorImageInfo di;
     VkWriteDescriptorSet w;
     if (!set || !view) return;
@@ -1642,7 +1578,7 @@ static int vk_init(void) {
     VKCHK(vkCreateCommandPool(dev, &cpi, NULL, &cmdpool));
 
     psz.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    psz.descriptorCount = VK_MAX_TEXTURES + RT_SLOTS * 3u + 32u;
+    psz.descriptorCount = VK_MAX_TEXTURES + RT_SLOTS * 3u + 32u + HD_SLOTS;
     {
         VkDescriptorPoolSize sizes[2];
         sizes[0] = psz;
@@ -1650,7 +1586,8 @@ static int vk_init(void) {
         sizes[1].descriptorCount = FRAMES_IN_FLIGHT;
         memset(&pci, 0, sizeof(pci));
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = VK_MAX_TEXTURES + RT_SLOTS * 3u + 32u + FRAMES_IN_FLIGHT;
+        pci.maxSets = VK_MAX_TEXTURES + RT_SLOTS * 3u + 32u + FRAMES_IN_FLIGHT
+                    + HD_SLOTS;
         pci.poolSizeCount = 2;
         pci.pPoolSizes = sizes;
         VKCHK(vkCreateDescriptorPool(dev, &pci, NULL, &despool));
@@ -1728,6 +1665,9 @@ static int vk_init(void) {
             ms.maxAnisotropy = want < max_aniso ? want : max_aniso;
         }
         VKCHK(vkCreateSampler(dev, &ms, NULL, &sampler_mip));
+        ms.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        ms.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        VKCHK(vkCreateSampler(dev, &ms, NULL, &sampler_hd_clamp));
     }
 
     snprintf(spv, sizeof(spv), "%s/gs.vert.spv", base);
@@ -1738,6 +1678,8 @@ static int vk_init(void) {
     present_vs = load_spv(spv);
     snprintf(spv, sizeof(spv), "%s/present.frag.spv", base);
     present_fs = load_spv(spv);
+    snprintf(spv, sizeof(spv), "%s/ao.frag.spv", base);
+    ao_fs = load_spv(spv);
     if (!gs_vs || !gs_fs || !present_vs || !present_fs) {
         ps2_log("vk: shader modules missing (looked in '%s')", base);
         return -1;
@@ -1867,7 +1809,7 @@ static int vk_init(void) {
             return -1;
     }
     depth_capacity = (VkDeviceSize)4096 * 4096 * 4;
-    if (want_depth_dump()
+    if (ps2_diag_want_depth()
         && make_buffer(depth_capacity,
                        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
@@ -1949,6 +1891,27 @@ static int vk_init(void) {
         gp.layout = present_layout;
         VKCHK(vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, NULL,
                                         &present_pipe));
+        if (ao_fs) {
+            VkFormat target = VK_FORMAT_R8G8B8A8_UNORM;
+            st[1].module = ao_fs;
+            rci.pColorAttachmentFormats = &target;
+            cba.colorWriteMask = 0x7;       /* the game reads alpha later */
+            cba.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
+            cba.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+            cba.colorBlendOp = VK_BLEND_OP_ADD;
+            cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+            cba.alphaBlendOp = VK_BLEND_OP_ADD;
+            for (int m = 0; m < 2; m++) {
+                cba.blendEnable = m == 0;
+                VKCHK(vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, NULL,
+                                                &ao_pipe[m]));
+            }
+            memset(&cba, 0, sizeof(cba));
+            cba.colorWriteMask = 0xF;
+            rci.pColorAttachmentFormats = &swap_format;
+            st[1].module = present_fs;
+        }
 
         {   VkFormat rgba8 = VK_FORMAT_R8G8B8A8_UNORM;
             VkPushConstantRange r;
@@ -2228,7 +2191,7 @@ void ps2_vk_state_save(ps2_state_put put, void *ud) {
     }
 }
 
-static void barrier_levels(VkCommandBuffer cmd, VkImage img, u32 base, u32 count,
+void barrier_levels(VkCommandBuffer cmd, VkImage img, u32 base, u32 count,
                            VkImageLayout from, VkImageLayout to,
                            VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
                            VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess) {
@@ -2324,8 +2287,8 @@ static void upload_texture(VkCommandBuffer cmd, vk_frame *fr, vk_texture *t) {
         if (!said) {
             said = 1;
             ps2_log("vk: staging exhausted at %zu bytes -- texture %ux%u not "
-                    "uploaded; draws using it will sample the previous "
-                    "contents", (size_t)fr->soff, t->w, t->h);
+                    "uploaded; draws using it sample its previous version, "
+                    "or white", (size_t)fr->soff, t->w, t->h);
         }
         return;
     }
@@ -2397,9 +2360,153 @@ static void begin_rendering(VkCommandBuffer cmd, vk_target *t, vk_target *zt,
     rendering_open = 1;
 }
 
-static VkDescriptorSet target_snapshot(VkCommandBuffer cmd, vk_target *t) {
-    VkImageCopy rgn;
-    if (!t->created) return 0;
+/* Destination-alpha (GS DATE) copies.  With the "smaller
+ * transparency copies" option (PS2_DATE_RECT) only the draw's bounds inside its
+ * scissor are copied. */
+static int date_rect;
+typedef struct { s32 x0, y0, x1, y1; } date_rc;   /* native px, half-open */
+static u64 date_st_records, date_st_mesh, date_st_self, date_st_empty;
+static u64 date_st_sc_px, date_st_box_px;
+
+/* The option may change while playing; one value holds for a whole list.  A
+ * switch needs no reset.  A box copy only writes current colour into the
+ * snapshot and leaves the general copy's bookkeeping alone, so its dirty
+ * rectangle still covers everything it covered before.  The general copy does
+ * not depend on how earlier records were copied. */
+static void date_latch(void) {
+    date_rect = ps2_trial(PS2_X_DATE);
+}
+
+/* Since the previous line, per timed frame. */
+static void date_window(double frames) {
+    static u64 r0, m0, s0, e0, sc0, bx0;
+    ps2_log("date-boxes: field=%llu per frame: records=%.1f mesh=%.1f selftex=%.1f "
+            "empty=%.1f scissorMpx=%.3f boxMpx=%.3f",
+            (unsigned long long)ps2_kernel_vblank_count(),
+            (double)(date_st_records - r0) / frames, (double)(date_st_mesh - m0) / frames,
+            (double)(date_st_self - s0) / frames, (double)(date_st_empty - e0) / frames,
+            (double)(date_st_sc_px - sc0) / 1e6 / frames,
+            (double)(date_st_box_px - bx0) / 1e6 / frames);
+    r0 = date_st_records; m0 = date_st_mesh; s0 = date_st_self; e0 = date_st_empty;
+    sc0 = date_st_sc_px; bx0 = date_st_box_px;
+}
+
+/* PS2_GPU_PROFILE=1.  gp_to() writes a timestamp; the time from it to the next
+ * belongs to its step.  Steps overlap a little on the GPU, so the split is
+ * approximate; the counts are exact. */
+enum { GP_UPLOAD, GP_SCENE, GP_DATE_COPY, GP_SELF_COPY, GP_WRAP, GP_AO, GP_OVERLAY,
+       GP_PRESENT, GP_END, GP_STEPS };
+#define GP_MAX 1024u
+static const char *const gp_name[GP_END] = {
+    "texture uploads", "scene draws", "copies for destination-alpha tests",
+    "copies for draws reading their own target", "colour-wrap pass", "occlusion",
+    "2D overlay", "final picture to the window" };
+static struct { VkQueryPool pool; u32 n; u8 step[GP_MAX]; } gp[8];
+static u32 gp_slot, gp_copy_step = GP_SELF_COPY;
+static u64 gp_ns_sum[GP_END], gp_frames, gp_overflow;
+static u64 gp_n_date, gp_n_self, gp_n_wrap, gp_n_ao, gp_n_switch, gp_date_px, gp_self_px;
+
+static int gp_on(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char *e = PS2_DEVENV("PS2_GPU_PROFILE");
+        on = e && atoi(e) != 0;
+    }
+    return on && gpu_timestamp_bits;
+}
+
+static void gp_to(VkCommandBuffer cmd, int step) {
+    u32 n;
+    if (!gp_on() || !gp[gp_slot].pool) return;
+    n = gp[gp_slot].n;
+    if (n >= GP_MAX || (n >= GP_MAX - 1u && step != GP_END)) {
+        gp_overflow++;
+        return;
+    }
+    gp[gp_slot].step[n] = (u8)step;
+    vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gp[gp_slot].pool, n);
+    gp[gp_slot].n = n + 1u;
+}
+
+static void gp_report(const char *when) {
+    int k;
+    double all = 0.0;
+    if (!gp_frames) return;
+    for (k = 0; k < GP_END; k++) all += (double)gp_ns_sum[k];
+    ps2_log("gpu-profile (%s): %llu frames, %.2f ms a frame", when,
+            (unsigned long long)gp_frames, all / 1e6 / (double)gp_frames);
+    for (k = 0; k < GP_END; k++)
+        ps2_log("gpu-profile:   %-44s %6.2f ms a frame (%4.1f%%)", gp_name[k],
+                (double)gp_ns_sum[k] / 1e6 / (double)gp_frames,
+                all > 0.0 ? 100.0 * (double)gp_ns_sum[k] / all : 0.0);
+    ps2_log("gpu-profile:   per frame: %.1f destination-alpha copies (%.2f Mpixels), %.1f "
+            "self-read copies (%.2f Mpixels), %.1f wrap passes, %.2f occlusion passes, "
+            "%.1f target switches%s",
+            (double)gp_n_date / (double)gp_frames, (double)gp_date_px / 1e6 / (double)gp_frames,
+            (double)gp_n_self / (double)gp_frames, (double)gp_self_px / 1e6 / (double)gp_frames,
+            (double)gp_n_wrap / (double)gp_frames, (double)gp_n_ao / (double)gp_frames,
+            (double)gp_n_switch / (double)gp_frames,
+            gp_overflow ? " (some steps not timed: mark limit)" : "");
+}
+
+/* Totals since the previous window line. */
+static void gp_window(void) {
+    static u64 ns0[GP_END], f0, date0, self0, wrap0, ao0, sw0, dpx0, spx0;
+    char line[640];
+    int n, k;
+    double frames = (double)(gp_frames - f0);
+    if (frames <= 0.0) return;
+    n = snprintf(line, sizeof line, "gpu-window: field=%llu frames=%.0f ms",
+                 (unsigned long long)ps2_kernel_vblank_count(), frames);
+    for (k = 0; k < GP_END; k++) {
+        n += snprintf(line + n, sizeof line - (size_t)n, " %.3f",
+                      (double)(gp_ns_sum[k] - ns0[k]) / 1e6 / frames);
+        ns0[k] = gp_ns_sum[k];
+    }
+    snprintf(line + n, sizeof line - (size_t)n,
+             " counts date=%.1f self=%.1f wrap=%.1f ao=%.2f switches=%.1f "
+             "datepx=%.2f selfpx=%.2f",
+             (double)(gp_n_date - date0) / frames, (double)(gp_n_self - self0) / frames,
+             (double)(gp_n_wrap - wrap0) / frames, (double)(gp_n_ao - ao0) / frames,
+             (double)(gp_n_switch - sw0) / frames, (double)(gp_date_px - dpx0) / 1e6 / frames,
+             (double)(gp_self_px - spx0) / 1e6 / frames);
+    ps2_log("%s", line);
+    date_window(frames);
+    f0 = gp_frames; date0 = gp_n_date; self0 = gp_n_self; wrap0 = gp_n_wrap;
+    ao0 = gp_n_ao; sw0 = gp_n_switch; dpx0 = gp_date_px; spx0 = gp_self_px;
+}
+
+/* Read the finished frame in this slot, then start the slot again. */
+static void gp_begin(VkCommandBuffer cmd, u32 slot) {
+    static u64 stamps[GP_MAX], last_report;
+    if (!gp_on()) return;
+    gp_slot = slot % 8u;
+    if (!gp[gp_slot].pool) {
+        VkQueryPoolCreateInfo qi = {0};
+        qi.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+        qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        qi.queryCount = GP_MAX;
+        if (vkCreateQueryPool(dev, &qi, NULL, &gp[gp_slot].pool) != VK_SUCCESS) return;
+    } else if (gp[gp_slot].n > 1u
+               && vkGetQueryPoolResults(dev, gp[gp_slot].pool, 0, gp[gp_slot].n,
+                                        sizeof stamps, stamps, sizeof(u64),
+                                        VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+        u64 mask = gpu_timestamp_bits >= 64 ? ~(u64)0 : ((u64)1 << gpu_timestamp_bits) - 1;
+        for (u32 i = 0; i + 1u < gp[gp_slot].n; i++)
+            if (gp[gp_slot].step[i] < GP_END)
+                gp_ns_sum[gp[gp_slot].step[i]] +=
+                    (u64)(((stamps[i + 1] - stamps[i]) & mask) * gpu_timestamp_period);
+        gp_frames++;
+        if (vk_mono_ns() - last_report > 5000000000ull) {
+            if (last_report) gp_window();
+            last_report = vk_mono_ns();
+        }
+    }
+    gp[gp_slot].n = 0;
+    vkCmdResetQueryPool(cmd, gp[gp_slot].pool, 0, GP_MAX);
+}
+
+static int ensure_snap(vk_target *t) {
     if (!t->snap) {
         if (make_image(rt_w * rt_scale, rt_h * rt_scale, VK_FORMAT_R8G8B8A8_UNORM,
                        VK_IMAGE_USAGE_SAMPLED_BIT
@@ -2414,7 +2521,13 @@ static VkDescriptorSet target_snapshot(VkCommandBuffer cmd, vk_target *t) {
         t->slayout = VK_IMAGE_LAYOUT_UNDEFINED;
         t->snap_valid = 0;
     }
-    if (!t->sset) return 0;
+    return t->sset != 0;
+}
+
+static VkDescriptorSet target_snapshot(VkCommandBuffer cmd, vk_target *t) {
+    VkImageCopy rgn;
+    if (!t->created) return 0;
+    if (!ensure_snap(t)) return 0;
     if (t->snap_valid && t->slayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         return t->sset;
 
@@ -2435,6 +2548,10 @@ static VkDescriptorSet target_snapshot(VkCommandBuffer cmd, vk_target *t) {
     }
 
     if (rendering_open) { vkCmdEndRendering(cmd); rendering_open = 0; }
+    gp_to(cmd, (int)gp_copy_step);
+    {   u64 px = (u64)(cx1 - cx0) * rt_scale * (u64)(cy1 - cy0) * rt_scale;
+        if (gp_copy_step == GP_DATE_COPY) { gp_n_date++; gp_date_px += px; }
+        else { gp_n_self++; gp_self_px += px; } }
     barrier(cmd, t->color, VK_IMAGE_ASPECT_COLOR_BIT,
             t->layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -2477,6 +2594,97 @@ static VkDescriptorSet target_snapshot(VkCommandBuffer cmd, vk_target *t) {
     t->sdx1 = 0; t->sdy1 = 0;
     t->drawn = 1;
     begin_rendering(cmd, t, cur_zt ? cur_zt : t, 0, 0);
+    gp_to(cmd, GP_SCENE);
+    return t->sset;
+}
+
+/* The native pixels a draw can rasterize: its vertex bounds inside the scissor
+ * it is drawn with.  gs.vert has w = 1 and maps x and y linearly, one viewport
+ * over the whole image.  The 2 px pad covers wide lines and points (at most
+ * one native pixel wide) and snap_sprite_rows (moves y by under a pixel).
+ * Mesh draws are transformed on the GPU, so they keep the whole scissor. */
+static date_rc date_box(const vk_draw *d, date_rc sc) {
+    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+    date_rc b;
+    if (d->native == PS2_VK_NATIVE_MESH || !d->count || !rep_verts
+        || d->first > rep_nverts || d->count > rep_nverts - d->first)
+        return sc;
+    for (u32 k = d->first; k < d->first + d->count; k++) {
+        float x = rep_verts[k].x, y = rep_verts[k].y;
+        if (!isfinite(x) || !isfinite(y)) return sc;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+    }
+    /* Clamp as floats, so the conversion cannot overflow. */
+    x0 = floorf(x0) - 2.0f; y0 = floorf(y0) - 2.0f;
+    x1 = ceilf(x1) + 2.0f;  y1 = ceilf(y1) + 2.0f;
+#define DATE_CLAMP(v, lo, hi) ((v) < (float)(lo) ? (lo) : (v) > (float)(hi) ? (hi) : (s32)(v))
+    b.x0 = DATE_CLAMP(x0, sc.x0, sc.x1); b.x1 = DATE_CLAMP(x1, sc.x0, sc.x1);
+    b.y0 = DATE_CLAMP(y0, sc.y0, sc.y1); b.y1 = DATE_CLAMP(y1, sc.y0, sc.y1);
+#undef DATE_CLAMP
+    return b;
+}
+
+#define DATE_EMPTY(b) ((b).x0 >= (b).x1 || (b).y0 >= (b).y1)
+
+/* The copy for one destination-alpha record.  Only b is refreshed, and the
+ * record reads nothing else.  It leaves the bookkeeping of the general snapshot
+ * alone: the dirty rectangle keeps growing until a general copy takes it, and
+ * snap_ever stays as it was, so the first general copy is still a full one. */
+static VkDescriptorSet date_snapshot(VkCommandBuffer cmd, vk_target *t, date_rc b) {
+    VkImageCopy rgn;
+    if (!t->created || !ensure_snap(t)) return 0;
+    if (DATE_EMPTY(b)) {
+        /* Nothing is read; a copy is needed only to give the image its layout. */
+        if (t->slayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+            return t->sset;
+        b.x0 = 0; b.y0 = 0; b.x1 = 1; b.y1 = 1;
+    }
+
+    if (rendering_open) { vkCmdEndRendering(cmd); rendering_open = 0; }
+    gp_to(cmd, GP_DATE_COPY);
+    gp_n_date++;
+    gp_date_px += (u64)(b.x1 - b.x0) * rt_scale * (u64)(b.y1 - b.y0) * rt_scale;
+    barrier(cmd, t->color, VK_IMAGE_ASPECT_COLOR_BIT,
+            t->layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    barrier(cmd, t->snap, VK_IMAGE_ASPECT_COLOR_BIT,
+            t->slayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT,
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    memset(&rgn, 0, sizeof(rgn));
+    rgn.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    rgn.srcSubresource.layerCount = 1;
+    rgn.dstSubresource = rgn.srcSubresource;
+    rgn.srcOffset.x = b.x0 * (s32)rt_scale;
+    rgn.srcOffset.y = b.y0 * (s32)rt_scale;
+    rgn.dstOffset = rgn.srcOffset;
+    rgn.extent.width = (u32)(b.x1 - b.x0) * rt_scale;
+    rgn.extent.height = (u32)(b.y1 - b.y0) * rt_scale;
+    rgn.extent.depth = 1;
+    vkCmdCopyImage(cmd, t->color, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   t->snap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rgn);
+    barrier(cmd, t->snap, VK_IMAGE_ASPECT_COLOR_BIT,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            VK_ACCESS_2_SHADER_READ_BIT);
+    barrier(cmd, t->color, VK_IMAGE_ASPECT_COLOR_BIT,
+            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    t->layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    t->slayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    t->drawn = 1;
+    begin_rendering(cmd, t, cur_zt ? cur_zt : t, 0, 0);
+    gp_to(cmd, GP_SCENE);
     return t->sset;
 }
 
@@ -2556,6 +2764,8 @@ static int colclip_begin(VkCommandBuffer cmd, vk_target *t, vk_target *zt) {
     }
     if (!t->fset) return -1;
     if (rendering_open) { vkCmdEndRendering(cmd); rendering_open = 0; }
+    gp_to(cmd, GP_WRAP);
+    gp_n_wrap++;
     memset(&b, 0, sizeof b);
     b.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     b.srcSubresource.layerCount = 1;
@@ -2590,6 +2800,7 @@ static int colclip_begin(VkCommandBuffer cmd, vk_target *t, vk_target *zt) {
             VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     t->layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     begin_rendering(cmd, t, zt, 0, 1);
+    gp_to(cmd, GP_SCENE);
     return 0;
 }
 
@@ -2597,6 +2808,7 @@ static void colclip_resolve(VkCommandBuffer cmd, vk_target *t, vk_target *zt) {
     VkViewport vp;
     VkRect2D sc;
     if (rendering_open) { vkCmdEndRendering(cmd); rendering_open = 0; }
+    gp_to(cmd, GP_WRAP);
     barrier(cmd, t->fimg, VK_IMAGE_ASPECT_COLOR_BIT,
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -2618,6 +2830,7 @@ static void colclip_resolve(VkCommandBuffer cmd, vk_target *t, vk_target *zt) {
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             present_layout, 0, 1, &t->fset, 0, NULL);
     vkCmdDraw(cmd, 3, 1, 0, 0);
+    gp_to(cmd, GP_SCENE);
 }
 
 typedef struct {
@@ -2642,7 +2855,8 @@ static void native_pass(VkCommandBuffer cmd, vk_frame *fr, const vk_draw *d) {
     t = &rts[d->rt];
     zs = &rts[d->zrt < RT_SLOTS ? d->zrt : d->rt];
     if (!t->created || !zs->created) return;
-    if (d->tex == 0xFFFF || d->tex >= ntextures || !textures[d->tex].set) return;
+    if (d->tex == 0xFFFF || d->tex >= ntextures || !textures[d->tex].set
+        || tex_stale(d->tex)) return;
 
     if (d->nbox[2] > d->nbox[0] && d->nbox[3] > d->nbox[1]
         && zs->dlayout != VK_IMAGE_LAYOUT_UNDEFINED) {
@@ -2853,7 +3067,7 @@ static u64 stat_ov_frames, stat_ov_draws, stat_ov_inplace, stat_ov_rgbreads;
 
 static int ov_enabled(void) {
     if (ov_on < 0) {
-        const char *e = getenv("PS2_RN_2D_OVERLAY");
+        const char *e = PS2_DEVENV("PS2_RN_2D_OVERLAY");
         ov_on = !(e && *e == '0');
         for (int i = 0; ov_on && i < 2; i++) {
             ov_lists[i].d = (vk_draw *)malloc(sizeof(vk_draw) * OV_MAX_DRAWS);
@@ -2940,6 +3154,23 @@ static void ov_bbox(const vk_draw *d, s32 *x0, s32 *y0, s32 *x1, s32 *y1) {
     if (*y1 >= OV_CH) *y1 = OV_CH - 1;
 }
 
+/* A full-screen rectangle that writes a non-zero depth with the test set to
+ * ALWAYS.  AC Zero ends a mission frame with one (depth 1.0), which would
+ * hide the scene's depth.  A clear to 0 is not a wipe. */
+static int depth_wipe(const vk_draw *d) {
+    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f, z = 0.0f;
+    if (d->native == PS2_VK_NATIVE_MESH || d->count > 12u) return 0;
+    for (u32 k = 0; k < d->count; k++) {
+        const ps2_vk_vertex *v = &rep_verts[d->first + k];
+        if (v->x < x0) x0 = v->x;
+        if (v->x > x1) x1 = v->x;
+        if (v->y < y0) y0 = v->y;
+        if (v->y > y1) y1 = v->y;
+        if (v->z > z) z = v->z;
+    }
+    return z > 0.0f && x0 <= 1.0f && y0 <= 1.0f && x1 >= 500.0f && y1 >= 440.0f;
+}
+
 static int ov_colourless(const vk_draw *d) {
     if (!((d->depth >> 3) & 1u)) return 1;
     if ((d->blend & 0x1FFu) == 0x144u && d->tex == 0xFFFF && !d->tex_rt
@@ -3014,7 +3245,7 @@ static void ov_scan(void) {
     static int log_left = -1;
     u32 seg_end = rep_ndraws;
     if (log_left < 0) {
-        const char *e = getenv("PS2_RN_OV_LOG");
+        const char *e = PS2_DEVENV("PS2_RN_OV_LOG");
         log_left = e ? atoi(e) : 0;
     }
     memset(ov_eligible, 0, rep_ndraws);
@@ -3077,7 +3308,7 @@ static void ov_scan(void) {
         static s32 rx0, ry0, rx1, ry1;
         static int frames_left;
         if (!init) {
-            const char *e = getenv("PS2_RN_OV_REGION");
+            const char *e = PS2_DEVENV("PS2_RN_OV_REGION");
             init = 1;
             if (e && sscanf(e, "%d,%d,%d,%d", &rx0, &ry0, &rx1, &ry1) == 4) frames_left = 600;
         }
@@ -3148,7 +3379,7 @@ static void ov_prepare(void) {
     static int env_k = -1;
     u32 k, big = rt_w > rt_h ? rt_w : rt_h, lim;
     if (env_k < 0) {
-        const char *e = getenv("PS2_RN_2D_SCALE");
+        const char *e = PS2_DEVENV("PS2_RN_2D_SCALE");
         env_k = e && atoi(e) > 0 ? atoi(e) : 0;
     }
     ov_show = 0;
@@ -3275,7 +3506,7 @@ static void ov_compose(VkCommandBuffer cmd, vk_frame *fr) {
     memcpy(fr->ovptr, r->v, sizeof(ps2_vk_vertex) * r->nv);
     {   static int snap = -1;
         if (snap < 0) {
-            const char *e = getenv("PS2_OV_SNAP");
+            const char *e = PS2_DEVENV("PS2_OV_SNAP");
             snap = !(e && *e == '0');
         }
         if (!snap) k = 1u;
@@ -3328,8 +3559,8 @@ static void ov_compose(VkCommandBuffer cmd, vk_frame *fr) {
             vkCmdSetLineWidth(cmd, line_w);
             bound = pipe;
         }
-        sets[0] = d->tex != 0xFFFF && d->tex < ntextures && textures[d->tex].set
-                ? textures[d->tex].set : white_set;
+        sets[0] = d->tex != 0xFFFF && d->tex < ntextures && tex_set_of(d->tex)
+                ? tex_set_of(d->tex) : white_set;
         if (d->tex_rt && d->tex_rt <= RT_SLOTS) {
             vk_target *t = &rts[d->tex_rt - 1];
             VkImageLayout l = d->tex_depth ? t->dlayout : t->layout;
@@ -3403,24 +3634,11 @@ static void ov_compose(VkCommandBuffer cmd, vk_frame *fr) {
     stat_ov_frames++;
 }
 
-static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
-    VkViewport vp;
-    u32 i;
+/* Copies the list's vertices to the frame's buffers and makes what its draws
+ * need: texture uploads and render targets. */
+static void list_upload(VkCommandBuffer cmd, vk_frame *fr) {
     size_t vbytes = (size_t)rep_nverts * sizeof(ps2_vk_vertex);
-    u32 cur_fb_w = 0;
-    int cur_rt = -1, cur_zrt = -1;
-    int clip_open = 0;
-    VkPipeline bound_pipe = VK_NULL_HANDLE;
-    VkDescriptorSet bound_sets[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
-    VkRect2D bound_sc = {{0, 0}, {0, 0}};
-    gs_push bound_pc;
-    int have_sc = 0, have_pc = 0;
-    u32 bound_fix = ~0u;
-    int vb = 0, mset_ok = 0, ib_ok = 0;
-    float line_w = (float)rt_scale, point_sz = (float)rt_scale;
-    if (line_w > max_line_width) line_w = max_line_width;
-    if (point_sz > max_point_size) point_sz = max_point_size;
-
+    u32 i;
     if (rep_nverts) {
         memcpy(fr->vptr, rep_verts, vbytes);
         if (rt_scale > 1u) snap_sprite_rows((ps2_vk_vertex *)fr->vptr);
@@ -3452,25 +3670,209 @@ static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
         if (rep_draws[i].tex_rt && rep_draws[i].tex_rt <= RT_SLOTS)
             create_target(&rts[rep_draws[i].tex_rt - 1]);
     }
+}
+
+/* Which depth target the 3D scene used most this field (depth_view_auto), and
+ * the developer's list of its depth writes. */
+static void pick_depth_target(void) {
+    u32 i;
+    /* Depth writes with a real test (GEQUAL or GREATER) are geometry;
+     * clears use ALWAYS.  Keep the last answer on frames with none. */
+    u64 votes[RT_SLOTS] = { 0 }, best = 0;
+    for (i = 0; i < rep_ndraws; i++) {
+        const vk_draw *v = &rep_draws[i];
+        u32 z = v->zrt < RT_SLOTS ? v->zrt : v->rt;
+        if (z < RT_SLOTS && ((v->depth >> 2) & 1u) && (v->depth & 3u) >= 2u)
+            votes[z] += v->count;
+    }
+    for (u32 z = 0; z < RT_SLOTS; z++)
+        if (votes[z] > best) { best = votes[z]; depth_view_auto = z; }
+    /* Occlusion goes straight after the last piece of scene geometry, so
+     * that what the game blends on top (clouds, smoke, HUD) stays clean.
+     * Frames with little geometry (menus, movies) are left alone. */
+    if (depth_view_log && best > 3000) {
+        /* Runs of depth-writing draws that share target and test. */
+        u32 key = ~0u, n = 0, first = 0, lines = 0;
+        u64 verts = 0;
+        float x0 = 0, x1 = 0, y0 = 0, y1 = 0, z0 = 0, z1 = 0;
+        depth_view_log = 0;
+        ps2_log("depth-log: field %llu, chosen buffer %u, %u draws",
+                (unsigned long long)stat_frames, depth_view_auto, rep_ndraws);
+        for (i = 0; i <= rep_ndraws; i++) {
+            const vk_draw *v = i < rep_ndraws ? &rep_draws[i] : NULL;
+            if (v && !((v->depth >> 2) & 1u) && !((v->depth >> 10) & 1u)) continue;
+            u32 k = v ? ((u32)v->rt << 16) | ((u32)v->zrt << 8)
+                        | (v->depth & 0x407u) : ~0u;
+            if (k != key) {
+                if (n && lines++ < 80)
+                    ps2_log("depth-log: draws %u+ x%u rt%u z%u ztst%u%s verts %llu "
+                            "box %.0f,%.0f..%.0f,%.0f depth %.9g..%.9g",
+                            first, n, key >> 16, (key >> 8) & 255u, key & 3u,
+                            (key & 0x400u) ? " forced" : "",
+                            (unsigned long long)verts, x0, y0, x1, y1, z0, z1);
+                key = k; n = 0; verts = 0; first = i;
+                x0 = y0 = z0 = 1e30f; x1 = y1 = z1 = -1e30f;
+            }
+            if (!v) break;
+            n++; verts += v->count;
+            if (v->native != PS2_VK_NATIVE_MESH)
+                for (u32 j = 0; j < v->count; j++) {
+                    const ps2_vk_vertex *q = &rep_verts[v->first + j];
+                    if (q->x < x0) x0 = q->x;
+                    if (q->x > x1) x1 = q->x;
+                    if (q->y < y0) y0 = q->y;
+                    if (q->y > y1) y1 = q->y;
+                    if (q->z < z0) z0 = q->z;
+                    if (q->z > z1) z1 = q->z;
+                }
+        }
+    }
+
+}
+
+/* The draw's scissor in render-target pixels (sc) and in game pixels (dsc). */
+static void draw_scissor(const vk_draw *d, VkRect2D *sc, date_rc *dsc) {
+    s32 x0 = d->scissor[0] < 0 ? 0 : d->scissor[0];
+    s32 y0 = d->scissor[2] < 0 ? 0 : d->scissor[2];
+    s32 x1 = d->scissor[1] + 1, y1 = d->scissor[3] + 1;
+    if (x0 > (s32)rt_w - 1) x0 = (s32)rt_w - 1;
+    if (y0 > (s32)rt_h - 1) y0 = (s32)rt_h - 1;
+    if (x1 > (s32)rt_w) x1 = (s32)rt_w;
+    if (y1 > (s32)rt_h) y1 = (s32)rt_h;
+    if (x1 <= x0) x1 = x0 + 1;
+    if (y1 <= y0) y1 = y0 + 1;
+    sc->offset.x = x0 * (s32)rt_scale;
+    sc->offset.y = y0 * (s32)rt_scale;
+    sc->extent.width  = (u32)(x1 - x0) * rt_scale;
+    sc->extent.height = (u32)(y1 - y0) * rt_scale;
+    dsc->x0 = x0; dsc->y0 = y0; dsc->x1 = x1; dsc->y1 = y1;
+}
+
+/* The push constants for one draw. */
+static void draw_push(gs_push *pc, const vk_draw *d, float point_sz) {
+    memset(pc, 0, sizeof(*pc));
+    pc->scale = (float)rt_scale;
+    pc->point_size = point_sz;
+    pc->inv_size[0] = 2.0f / (float)rt_w;
+    pc->inv_size[1] = 2.0f / (float)rt_h;
+    pc->tex_size[0] = d->tex_w > 0.0f ? d->tex_w : 1.0f;
+    pc->tex_size[1] = d->tex_h > 0.0f ? d->tex_h : 1.0f;
+    if (d->tex_rt) {
+        pc->img_size[0] = (float)rt_w;
+        pc->img_size[1] = (float)rt_h;
+    } else if (d->tex != 0xFFFF && d->tex < ntextures) {
+        pc->img_size[0] = (float)textures[d->tex].w;
+        pc->img_size[1] = (float)textures[d->tex].h;
+    } else {
+        pc->img_size[0] = pc->img_size[1] = 1.0f;
+}
+pc->tex_scale = d->tex_rt ? (float)rt_scale : 1.0f;
+pc->flags[0] = d->frag_flags;
+pc->flags[1] = (d->tex != 0xFFFF || d->tex_rt) ? 1u : 0u;
+pc->flags[2] = d->wrap;
+pc->flags[3] = debug_solid;
+pc->clamp_uv[0] = d->minu;
+pc->clamp_uv[1] = d->maxu;
+pc->clamp_uv[2] = d->minv;
+pc->clamp_uv[3] = d->maxv;
+pc->fogcol[0] = (float)((d->fogcol >> 0) & 0xFF) / 255.0f;
+pc->fogcol[1] = (float)((d->fogcol >> 8) & 0xFF) / 255.0f;
+pc->fogcol[2] = (float)((d->fogcol >> 16) & 0xFF) / 255.0f;
+pc->fogcol[3] = 1.0f;
+pc->mesh_block = d->native == PS2_VK_NATIVE_MESH ? d->mblock : 0u;
+}
+
+/* One line for a draw of the field PS2_TRACE_FRAME names. */
+static void trace_draw(u32 i, const vk_draw *d, VkDescriptorSet set, u32 zrt,
+                       u32 dkey) {
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+    float vr = 0.0f, vg = 0.0f, vb = 0.0f, va = 0.0f;
+    u32 k;
+    if (rep_verts && d->count && d->native != PS2_VK_NATIVE_MESH) {
+        for (k = 0; k < d->count; k++) {
+            const ps2_vk_vertex *v = &rep_verts[d->first + k];
+            if (v->x < x0) x0 = v->x;
+            if (v->x > x1) x1 = v->x;
+            if (v->y < y0) y0 = v->y;
+            if (v->y > y1) y1 = v->y;
+        }
+        vr = rep_verts[d->first].r; vg = rep_verts[d->first].g;
+        vb = rep_verts[d->first].b; va = rep_verts[d->first].a;
+    }
+    ps2_log("  draw %3u: seq=%u em=%u rt%u tex=%d n=%u x[%.1f..%.1f] "
+            "y[%.1f..%.1f] rgba(%.0f,%.0f,%.0f,%.0f) blend=%03X fix=%u "
+            "set=%s topo=%u flags=%08X wrap=%X texrt=%u zrt=%u depth=%03X", i, d->seq,
+            (unsigned)d->emitter, d->rt,
+            (int)(s16)d->tex, d->count,
+            x0, x1, y0, y1, vr, vg, vb, va, d->blend, d->fix,
+            set == white_set ? "white"
+                : (d->tex_rt && set == rts[d->tex_rt - 1].set ? "RT"
+                                                              : "tex"),
+            d->topology, d->frag_flags, d->wrap, d->tex_rt, zrt, dkey);
+}
+
+static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
+    VkViewport vp;
+    u32 i;
+    u32 cur_fb_w = 0;
+    int cur_rt = -1, cur_zrt = -1;
+    int clip_open = 0;
+    VkPipeline bound_pipe = VK_NULL_HANDLE;
+    VkDescriptorSet bound_sets[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    VkRect2D bound_sc = {{0, 0}, {0, 0}};
+    gs_push bound_pc;
+    int have_sc = 0, have_pc = 0;
+    u32 bound_fix = ~0u;
+    int vb = 0, mset_ok = 0, ib_ok = 0;
+    float line_w = (float)rt_scale, point_sz = (float)rt_scale;
+    if (line_w > max_line_width) line_w = max_line_width;
+    if (point_sz > max_point_size) point_sz = max_point_size;
+
+    list_upload(cmd, fr);
+
+    hd_pump(cmd, (u32)(fr - frames));
 
     if (ov_enabled()) ov_scan();
 
+    u32 ao_at = ~0u, ao_color = 0;
+    if (depth_view() || ao_mode()) pick_depth_target();
+
+    gp_to(cmd, GP_SCENE);
     select_target(cmd, &rts[0], &rts[0]);
     cur_rt = 0;
     cur_zrt = 0;
 
+    u32 seg = 0, seg_from = 0, seg_end = 0;
     vb = 0;
+    int depth_scene_seen = 0;
 
     for (i = 0; i < rep_ndraws; i++) {
         vk_draw *d = &rep_draws[i];
         VkPipeline pipe;
+        if (i >= seg_end) {   /* the next field in the list */
+            seg_from = i;
+            while (seg < rep_nmarks && rep_mark[seg] <= i) seg++;
+            seg_end = seg < rep_nmarks && rep_mark[seg] < rep_ndraws
+                    ? rep_mark[seg] : rep_ndraws;
+            ao_at = ao_mode() ? ao_find(seg_from, seg_end, &ao_color) : ~0u;
+#if PS2_GAME_ACZERO
+            ao_fog_on = 0;
+            if (ao_at != ~0u) ao_fog_sample(ao_at, ao_color, depth_view_auto);
+#endif
+        }
         VkDescriptorSet set = white_set;
         VkRect2D sc;
         gs_push pc;
+        date_rc dsc, dbox = {0, 0, 0, 0};
         float fixa = (float)d->fix / 128.0f;
         float bc[4];
         u32 zrt = d->zrt < RT_SLOTS && rts[d->zrt].created ? d->zrt : d->rt;
         u32 dkey = d->depth;
+        if (depth_view() && zrt == depth_view_auto && ((dkey >> 2) & 1u)) {
+            if ((dkey & 3u) >= 2u) depth_scene_seen = 1;
+            else if (depth_scene_seen && depth_wipe(d))
+                dkey &= ~(1u << 2);   /* keep the scene's depth for viewing */
+        }
         int want_clip = ((dkey >> 9) & 1u) && colclip_ok && !d->tex_self && !d->date;
 
         if (ov_on > 0) {
@@ -3489,6 +3891,28 @@ static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
                      && vk_env_flag("PS2_RN_OV_LIST", &ov_list_log))
                 ps2_log("ov-list: frame %llu draw %u reads slot 0 into rt%u (present_rt %u) -- not a composite",
                         (unsigned long long)stat_frames, i, d->rt, present_rt);
+        }
+
+        if (i == ao_at && rts[ao_color].created && rts[depth_view_auto].created) {
+            if (clip_open) {
+                colclip_resolve(cmd, &rts[cur_rt], &rts[cur_zrt]);
+                clip_open = 0;
+            }
+            gp_to(cmd, GP_AO);
+            gp_n_ao++;
+            ao_pass(cmd, &rts[ao_color], &rts[depth_view_auto]);
+            gp_to(cmd, GP_SCENE);
+            cur_rt = -1;
+            cur_zrt = -1;
+            bound_pipe = VK_NULL_HANDLE;
+            bound_sets[0] = bound_sets[1] = VK_NULL_HANDLE;
+            mset_ok = 0;
+            ib_ok = 0;
+            have_sc = 0;
+            have_pc = 0;
+            bound_fix = ~0u;
+            cur_fb_w = 0;
+            vb = 0;
         }
 
         if (d->native && d->native != PS2_VK_NATIVE_2D && d->native != PS2_VK_NATIVE_MESH) {
@@ -3525,6 +3949,7 @@ static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
         }
         if (d->rt < RT_SLOTS && rts[d->rt].created
             && ((int)d->rt != cur_rt || (int)zrt != cur_zrt)) {
+            gp_n_switch++;
             select_target(cmd, &rts[d->rt], &rts[zrt]);
             cur_rt = (int)d->rt;
             cur_zrt = (int)zrt;
@@ -3576,8 +4001,8 @@ static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
             }
             if (rset) set = rset;
             else if (d->tex != 0xFFFF && d->tex < ntextures
-                     && textures[d->tex].set)
-                set = textures[d->tex].set;
+                     && tex_set_of(d->tex))
+                set = tex_set_of(d->tex);
         }
 
         if (!cur_fb_w) {
@@ -3591,21 +4016,7 @@ static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
             vkCmdSetViewport(cmd, 0, 1, &vp);
         }
 
-        {
-            s32 x0 = d->scissor[0] < 0 ? 0 : d->scissor[0];
-            s32 y0 = d->scissor[2] < 0 ? 0 : d->scissor[2];
-            s32 x1 = d->scissor[1] + 1, y1 = d->scissor[3] + 1;
-            if (x0 > (s32)rt_w - 1) x0 = (s32)rt_w - 1;
-            if (y0 > (s32)rt_h - 1) y0 = (s32)rt_h - 1;
-            if (x1 > (s32)rt_w) x1 = (s32)rt_w;
-            if (y1 > (s32)rt_h) y1 = (s32)rt_h;
-            if (x1 <= x0) x1 = x0 + 1;
-            if (y1 <= y0) y1 = y0 + 1;
-            sc.offset.x = x0 * (s32)rt_scale;
-            sc.offset.y = y0 * (s32)rt_scale;
-            sc.extent.width  = (u32)(x1 - x0) * rt_scale;
-            sc.extent.height = (u32)(y1 - y0) * rt_scale;
-        }
+        draw_scissor(d, &sc, &dsc);
         if (!have_sc || memcmp(&sc, &bound_sc, sizeof sc)) {
             vkCmdSetScissor(cmd, 0, 1, &sc);
             bound_sc = sc; have_sc = 1;
@@ -3624,7 +4035,25 @@ static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
         }
         {   VkDescriptorSet dset = set;
             if (d->date && d->rt < RT_SLOTS && rts[d->rt].created) {
-                VkDescriptorSet snap = target_snapshot(cmd, &rts[d->rt]);
+                /* A record that also samples its own target keeps the general
+                 * copy: it reads anywhere. */
+                int boxed = date_rect && !d->tex_self;
+                VkDescriptorSet snap;
+                if (boxed || gp_on()) dbox = date_box(d, dsc);
+                if (gp_on()) {
+                    u64 k = (u64)rt_scale * rt_scale;
+                    date_st_records++;
+                    date_st_mesh += d->native == PS2_VK_NATIVE_MESH;
+                    date_st_self += d->tex_self != 0;
+                    date_st_sc_px += (u64)(dsc.x1 - dsc.x0) * (u64)(dsc.y1 - dsc.y0) * k;
+                    if (DATE_EMPTY(dbox)) date_st_empty++;
+                    else date_st_box_px +=
+                        (u64)(dbox.x1 - dbox.x0) * (u64)(dbox.y1 - dbox.y0) * k;
+                }
+                gp_copy_step = GP_DATE_COPY;
+                if (boxed) snap = date_snapshot(cmd, &rts[d->rt], dbox);
+                else snap = target_snapshot(cmd, &rts[d->rt]);
+                gp_copy_step = GP_SELF_COPY;
                 if (snap) dset = snap;
                 cur_fb_w = 0;
                 vb = 0;
@@ -3639,68 +4068,15 @@ static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
             }
         }
 
-        memset(&pc, 0, sizeof(pc));
-        pc.scale = (float)rt_scale;
-        pc.point_size = point_sz;
-        pc.inv_size[0] = 2.0f / (float)rt_w;
-        pc.inv_size[1] = 2.0f / (float)rt_h;
-        pc.tex_size[0] = d->tex_w > 0.0f ? d->tex_w : 1.0f;
-        pc.tex_size[1] = d->tex_h > 0.0f ? d->tex_h : 1.0f;
-        if (d->tex_rt) {
-            pc.img_size[0] = (float)rt_w;
-            pc.img_size[1] = (float)rt_h;
-        } else if (d->tex != 0xFFFF && d->tex < ntextures) {
-            pc.img_size[0] = (float)textures[d->tex].w;
-            pc.img_size[1] = (float)textures[d->tex].h;
-        } else {
-            pc.img_size[0] = pc.img_size[1] = 1.0f;
-        }
-        pc.tex_scale = d->tex_rt ? (float)rt_scale : 1.0f;
-        pc.flags[0] = d->frag_flags;
-        pc.flags[1] = (d->tex != 0xFFFF || d->tex_rt) ? 1u : 0u;
-        pc.flags[2] = d->wrap;
-        pc.flags[3] = debug_solid;
-        pc.clamp_uv[0] = d->minu;
-        pc.clamp_uv[1] = d->maxu;
-        pc.clamp_uv[2] = d->minv;
-        pc.clamp_uv[3] = d->maxv;
-        pc.fogcol[0] = (float)((d->fogcol >> 0) & 0xFF) / 255.0f;
-        pc.fogcol[1] = (float)((d->fogcol >> 8) & 0xFF) / 255.0f;
-        pc.fogcol[2] = (float)((d->fogcol >> 16) & 0xFF) / 255.0f;
-        pc.fogcol[3] = 1.0f;
-        pc.mesh_block = d->native == PS2_VK_NATIVE_MESH ? d->mblock : 0u;
+        draw_push(&pc, d, point_sz);
         if (!have_pc || memcmp(&pc, &bound_pc, sizeof pc)) {
             vkCmdPushConstants(cmd, gs_layout,
                                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof(pc), &pc);
             bound_pc = pc; have_pc = 1;
         }
-        if (trace_frame && stat_frames == trace_frame) {
-            float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
-            float vr = 0.0f, vg = 0.0f, vb = 0.0f, va = 0.0f;
-            u32 k;
-            if (rep_verts && d->count && d->native != PS2_VK_NATIVE_MESH) {
-                for (k = 0; k < d->count; k++) {
-                    const ps2_vk_vertex *v = &rep_verts[d->first + k];
-                    if (v->x < x0) x0 = v->x;
-                    if (v->x > x1) x1 = v->x;
-                    if (v->y < y0) y0 = v->y;
-                    if (v->y > y1) y1 = v->y;
-                }
-                vr = rep_verts[d->first].r; vg = rep_verts[d->first].g;
-                vb = rep_verts[d->first].b; va = rep_verts[d->first].a;
-            }
-            ps2_log("  draw %3u: seq=%u em=%u rt%u tex=%d n=%u x[%.1f..%.1f] "
-                    "y[%.1f..%.1f] rgba(%.0f,%.0f,%.0f,%.0f) blend=%03X fix=%u "
-                    "set=%s topo=%u flags=%08X wrap=%X texrt=%u zrt=%u depth=%03X", i, d->seq,
-                    (unsigned)d->emitter, d->rt,
-                    (int)(s16)d->tex, d->count,
-                    x0, x1, y0, y1, vr, vg, vb, va, d->blend, d->fix,
-                    set == white_set ? "white"
-                        : (d->tex_rt && set == rts[d->tex_rt - 1].set ? "RT"
-                                                                      : "tex"),
-                    d->topology, d->frag_flags, d->wrap, d->tex_rt, zrt, dkey);
-        }
+        if (trace_frame && stat_frames == trace_frame)
+            trace_draw(i, d, set, zrt, dkey);
         if (d->native == PS2_VK_NATIVE_MESH) {
             VkDeviceSize zero = 0;
             if (!mset_ok) {
@@ -3754,7 +4130,8 @@ static void present_frame(VkCommandBuffer cmd, u32 image_index) {
         if (override_a > 0.0f) aspect_src = override_a;
         else switch (ps2_cfg.aspect) {
         case PS2_ASPECT_AUTO:
-            aspect_src = ps2_cfg.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
+            aspect_src = ps2_cfg.widescreen || ps2_zero_game_wide()
+                       ? 16.0f / 9.0f : 4.0f / 3.0f;
             break;
         case PS2_ASPECT_4_3:    aspect_src = 4.0f / 3.0f; break;
         case PS2_ASPECT_16_9:   aspect_src = 16.0f / 9.0f; break;
@@ -3796,6 +4173,24 @@ static void present_frame(VkCommandBuffer cmd, u32 image_index) {
                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                 VK_ACCESS_2_SHADER_READ_BIT);
         shown->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+    vk_target *zshow = NULL;
+    if (depth_view()) {
+        u32 z = depth_view_pick >= 0 ? (u32)depth_view_pick : depth_view_auto;
+        if (z < RT_SLOTS && rts[z].created
+            && rts[z].dlayout != VK_IMAGE_LAYOUT_UNDEFINED) {
+            zshow = &rts[z];
+            if (zshow->dlayout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+                barrier(cmd, zshow->depth, VK_IMAGE_ASPECT_DEPTH_BIT,
+                        zshow->dlayout, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT
+                        | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                        VK_ACCESS_2_SHADER_READ_BIT);
+                zshow->dlayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            }
+        }
     }
     barrier(cmd, swap_images[image_index], VK_IMAGE_ASPECT_COLOR_BIT,
             VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -3852,8 +4247,23 @@ static void present_frame(VkCommandBuffer cmd, u32 image_index) {
         pp.grade[2] = ps2_cfg.gamma;
         pp.grade[3] = (ps2_cfg.fxaa || ps2_cfg.sharpen > 0.001f
                        || ps2_cfg.brightness != 0.0f || ps2_cfg.contrast != 1.0f
-                       || ps2_cfg.gamma != 1.0f || ps2_cfg.saturation != 1.0f)
+                       || ps2_cfg.gamma != 1.0f || ps2_cfg.saturation != 1.0f
+                       || ps2_diag_deband(ps2_cfg.deband) > 0)
                     ? 1.0f : 0.0f;
+        const int deband = ps2_diag_deband(ps2_cfg.deband);
+        if (deband > 0) {
+            /* Normal and strong: the largest change in 8-bit levels, and the
+             * furthest ring in lines of a 448-line picture.  AC Zero's sky
+             * steps by one level every few lines. */
+            static const float levels[2] = { 3.5f, 5.0f };
+            static const float lines[2] = { 8.0f, 12.0f };
+            static int view = -1;
+            if (view < 0) view = PS2_DEVENV("PS2_DEBAND_VIEW") != NULL;
+            pp.deband[0] = levels[deband > 1] / 255.0f;
+            pp.deband[1] = lines[deband > 1] / 448.0f;
+            pp.deband[2] = view ? 1.0f : 0.0f;
+        }
+        if (zshow) pp.grade[3] = 1.0f + (float)depth_view();  /* 2 grey, 3 bands */
     }
 
     {
@@ -3880,7 +4290,8 @@ static void present_frame(VkCommandBuffer cmd, u32 image_index) {
     if (!present_blank) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, present_pipe);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                present_layout, 0, 1, &shown->set, 0, NULL);
+                                present_layout, 0, 1,
+                                zshow ? &zshow->dset : &shown->set, 0, NULL);
         vkCmdPushConstants(cmd, present_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(pp), &pp);
         vkCmdDraw(cmd, 3, 1, 0, 0);
@@ -3888,7 +4299,7 @@ static void present_frame(VkCommandBuffer cmd, u32 image_index) {
     ps2_ui_draw(cmd);
     vkCmdEndRendering(cmd);
 
-    if (swap_buf && getenv("PS2_DUMP_SWAP")) {
+    if (swap_buf && ps2_diag_want_swap()) {
         VkBufferImageCopy sr;
         barrier(cmd, swap_images[image_index], VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -3982,6 +4393,17 @@ static void gpu_speed_collect(vk_frame *fr) {
 
 static int field_skip_present;
 
+/* Developer screenshots of the window (PS2_SHOT_DEPTH and the like). */
+static void window_shot(void) {
+    if (!swap_ptr || !swap_w || !ps2_diag_window_shot_due(stat_frames)) return;
+    vkDeviceWaitIdle(dev);
+    depth_view();
+    ps2_diag_window_shot(stat_frames, (const u8 *)swap_ptr, swap_w, swap_h,
+                         &depth_view_mode, &depth_view_log);
+}
+
+static u64 vk_mono_ns(void);
+
 static void draw_and_present(void) {
     vk_frame *fr = &frames[frame_index];
     u32 image_index = 0;
@@ -3992,9 +4414,11 @@ static void draw_and_present(void) {
     VkPipelineStageFlags wait_stage =
         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkPresentInfoKHR pi;
-    int timing = renderer_speed_enabled(), submitted = 0;
+    int timing = renderer_speed_enabled() || ps2_diag_pace_on(), submitted = 0;
+    u64 pace_uploads = stat_texuploads;
     u64 times[VS_N] = {0}, begin = timing ? vk_mono_ns() : 0, mark = begin;
 
+    window_shot();
     r = vkWaitForFences(dev, 1, &fr->fence, VK_TRUE, VK_WAIT_NS);
     if (timing) { u64 now=vk_mono_ns(); times[VS_FENCE]=now-mark; mark=now; }
     if (r != VK_SUCCESS) goto finished;
@@ -4018,6 +4442,8 @@ static void draw_and_present(void) {
     }
     vkResetFences(dev, 1, &fr->fence);
 
+    date_latch();
+
     memset(&bi, 0, sizeof(bi));
     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -4028,11 +4454,14 @@ static void draw_and_present(void) {
         vkCmdResetQueryPool(fr->cmd, fr->timing_queries, 0, 3);
         vkCmdWriteTimestamp(fr->cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, fr->timing_queries, 0);
     }
+    gp_begin(fr->cmd, (u32)(fr - frames));
+    gp_to(fr->cmd, GP_UPLOAD);
     render_list(fr->cmd, fr);
     if (fr->timing_queries)
         vkCmdWriteTimestamp(fr->cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, fr->timing_queries, 1);
-    if (show && ov_show) ov_compose(fr->cmd, fr);
-    if (show) present_frame(fr->cmd, image_index);
+    if (show && ov_show) { gp_to(fr->cmd, GP_OVERLAY); ov_compose(fr->cmd, fr); }
+    if (show) { gp_to(fr->cmd, GP_PRESENT); present_frame(fr->cmd, image_index); }
+    gp_to(fr->cmd, GP_END);
     if (fr->timing_queries)
         vkCmdWriteTimestamp(fr->cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, fr->timing_queries, 2);
     vkEndCommandBuffer(fr->cmd);
@@ -4068,7 +4497,18 @@ static void draw_and_present(void) {
 finished:
     if (timing) {
         times[VS_TOTAL] = vk_mono_ns() - begin;
-        renderer_speed_sample(times, submitted);
+        if (renderer_speed_enabled()) renderer_speed_sample(times, submitted);
+    }
+    if (ps2_diag_pace_on()) {
+        const ps2_diag_render_row row = {
+            .end_ns = vk_mono_ns(), .total_us = times[VS_TOTAL] / 1000,
+            .fence_us = times[VS_FENCE] / 1000, .acquire_us = times[VS_ACQUIRE] / 1000,
+            .record_us = times[VS_RECORD] / 1000, .submit_us = times[VS_SUBMIT] / 1000,
+            .present_us = times[VS_PRESENT] / 1000,
+            .shown = show, .submitted = submitted, .fields = rep_nmarks + 1u,
+            .draws = rep_ndraws, .verts = rep_nverts,
+            .uploads = stat_texuploads - pace_uploads };
+        ps2_diag_pace_render(&row);
     }
 }
 
@@ -4094,7 +4534,7 @@ typedef struct { int rest; int have_rest; } pad_trigger;
 static pad_trigger trig_l, trig_r;
 
 static int trigger_raw(pad_trigger *t, int v) {
-    if (!PS2_ENV("PS2_PAD_TRIGGER_REST")) return v;
+    if (!getenv("PS2_PAD_TRIGGER_REST")) return v;
     if (!t->have_rest) { t->rest = v; t->have_rest = 1; }
     v -= t->rest;
     return v < 0 ? -v : v;
@@ -4161,6 +4601,9 @@ static void poll_input(void) {
         }
         value[act] = v;
     }
+    if (gamepad && SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_LEFT_STICK)
+        && SDL_GetGamepadButton(gamepad, SDL_GAMEPAD_BUTTON_RIGHT_STICK))
+        value[PS2_ACT_L3] = value[PS2_ACT_R3] = 0.0f;
     for (int act = 0; act < PS2_ACT_BUTTONS; act++) {
         int held;
         if (act == PS2_ACT_L2)
@@ -4307,15 +4750,7 @@ static u32 choose_scale(u32 need_w, u32 need_h) {
                     env == 0 ? " to Auto" : "");
     }
     want = env >= 0 ? env : ps2_cfg.internal_res;
-    {
-        static int cycle = -1;
-        static const int steps[4] = { 1, 2, 4, 3 };
-        if (cycle < 0) {
-            const char *e = getenv("PS2_UPSCALE_CYCLE");
-            cycle = e ? atoi(e) : 0;
-        }
-        if (cycle > 0) want = steps[(stat_frames / (u64)cycle) % 4u];
-    }
+    want = ps2_diag_upscale(want, stat_frames);
     if (want <= 0) {
         if (auto_scale_target != auto_last) {
             auto_last = auto_scale_target;
@@ -4391,19 +4826,6 @@ static bool SDLCALL modal_redraw_watch(void *ud, SDL_Event *e) {
     return true;
 }
 
-static void test_render_stall(void) {
-    static int ms = -1;
-    static Uint64 next;
-    Uint64 now;
-    if (ms == -1) ms = (int)env_flag("PS2_TEST_RENDER_STALL");
-    if (ms <= 0) return;
-    now = SDL_GetTicks();
-    if (now < next) return;
-    next = now + 2000;
-    ps2_log("vk: test stall, holding the renderer for %d ms", ms);
-    SDL_Delay((Uint32)ms);
-}
-
 static void apply_window_settings(void) {
     if (window_hidden || !window) return;
     if (ps2_cfg.window_mode == PS2_WIN_WINDOWED) {
@@ -4446,7 +4868,7 @@ static void settings_service(void) {
 
 static void pump_events(void) {
     SDL_Event e;
-    test_render_stall();
+    ps2_diag_render_stall();
     while (SDL_PollEvent(&e)) {
         if (ps2_ui_event(&e)) continue;
         switch (e.type) {
@@ -4497,6 +4919,13 @@ static void pump_events(void) {
                 ps2_log("capture: requested; the next field will be captured");
                 printf("[F9] capturing this screen...\n");
                 fflush(stdout);
+            }
+            {   u32 targets = 0;
+                for (u32 k = 0; k < RT_SLOTS; k++)
+                    if (rts[k].created) targets |= 1u << k;
+                depth_view();
+                ps2_diag_key(e.key.key, e.key.repeat, &depth_view_mode,
+                             &depth_view_pick, depth_view_auto, targets);
             }
             if (e.key.key == SDLK_F6) {
                 int was = ps2_cap_active();
@@ -4627,6 +5056,8 @@ static void *renderer_main(void *arg) {
         rep_nverts = pub_nverts;
         rep_ndraws = pub_ndraws;
         rep_mesh   = pub_mesh;
+        rep_mark   = pub_mark;
+        rep_nmarks = pub_nmarks;
         frame_requested = 0;
         pthread_cond_broadcast(&list_cv);
         pthread_mutex_unlock(&list_lock);
@@ -4634,6 +5065,7 @@ static void *renderer_main(void *arg) {
         replay_frame();
         if (!field_skip_present) fps_cap_last = vk_mono_ns();
         field_skip_present = 0;
+        ps2_diag_render_slow();
         update_title();
     }
     SDL_RemoveEventWatch(modal_redraw_watch, NULL);
@@ -4649,9 +5081,9 @@ static void *renderer_main(void *arg) {
 static pthread_t renderer_thread;
 
 int ps2_video_init(const char *title, int width, int height) {
-    { const char *o = getenv("PS2_DEBUG_SOLID");
+    { const char *o = PS2_DEVENV("PS2_DEBUG_SOLID");
       debug_solid = o ? (u32)strtoul(o, NULL, 0) : 0u;
-      o = getenv("PS2_TRACE_FRAME");
+      o = PS2_DEVENV("PS2_TRACE_FRAME");
       trace_frame = o ? strtoull(o, NULL, 0) : 0u; }
     snprintf(window_title, sizeof(window_title), "%s", title ? title : "ps2recomp");
     present_w = (u32)(width > 0 ? width : 640);
@@ -4682,7 +5114,7 @@ int ps2_video_init(const char *title, int width, int height) {
     pub_mesh  = rep_mesh;
 
     {
-        const char *e = getenv("PS2_LOCKSTEP");
+        const char *e = PS2_DEVENV("PS2_LOCKSTEP");
         if (e && *e && *e != '0') {
             ps2_vk_lockstep = 1;
             ps2_log("vk: lockstep present -- fields are waited for, never dropped");
@@ -4751,7 +5183,7 @@ static struct { u32 vbase, ifirst, icount, block, cull; } rec_mesh_pending;
 int ps2_vk_mesh_material_ok(const ps2_vk_state *st) {
     static int sw = -1;
     if (sw < 0) {
-        const char *e = getenv("PS2_RN_MESH_MAT");
+        const char *e = PS2_DEVENV("PS2_RN_MESH_MAT");
         sw = !(e && *e == '0');
     }
     if (!sw || !mesh_fs) return 0;
@@ -4854,7 +5286,7 @@ static void ps2_vk_draw_inner(int topology, const ps2_vk_state *st,
     static int no_split = -1;
     int split;
     if (no_split < 0) {
-        const char *e = getenv("PS2_NO_AFAIL_SPLIT");
+        const char *e = PS2_DEVENV("PS2_NO_AFAIL_SPLIT");
         no_split = (e && *e && *e != '0') ? 1 : 0;
     }
     split = !no_split && st->ate && st->atst != 0u && st->atst != 1u
@@ -4900,7 +5332,7 @@ static void ps2_vk_draw_inner(int topology, const ps2_vk_state *st,
     if (tex_point_for(st) == 2) flags |= 1u << 29;
     {   static int lock = -1;
         if (lock < 0) {
-            const char *e = getenv("PS2_LOCK_ALPHA");
+            const char *e = PS2_DEVENV("PS2_LOCK_ALPHA");
             lock = (e && *e && *e != '0') ? 1 : 0;
         }
         if (lock) write_a = 0;
@@ -4937,16 +5369,124 @@ static void ps2_vk_draw_inner(int topology, const ps2_vk_state *st,
     }
 }
 
+/* AC Zero's own reflections.  Two kinds of draw:
+ *  shine: a second pass over a mesh, a sphere map (128x128 in the hangar,
+ *         32x32 in flight) added in proportion to destination alpha, depth
+ *         GEQUAL with depth writes and no destination-alpha test;
+ *  glint: the hangar floor's mirrored lamps.  The game draws the lamp glow
+ *         sprite as one unbroken block before the floor, and the real lamps as
+ *         a later block.  A draw is a glint if it uses that exact image, is in
+ *         the frame's first such block, and the frame before had two blocks or
+ *         more (otherwise the first block may be the real lamps). */
+enum { REFL_NONE, REFL_SHINE, REFL_GLINT };
+
+#define AC_ZERO_LAMP_GLOW 0xc4f2e601f35dd384ull  /* FNV-1a of its 64x64 RGBA */
+
+static int refl_is_lamp(u32 idx) {
+    static struct { u32 idx, gen; int lamp; } memo[8];
+    static u32 next;
+    if (idx >= ntextures || textures[idx].w != 64u || textures[idx].h != 64u)
+        return 0;
+    u32 gen = __atomic_load_n(&textures[idx].generation, __ATOMIC_ACQUIRE);
+    for (u32 i = 0; i < 8; i++)
+        if (memo[i].idx == idx && memo[i].gen == gen) return memo[i].lamp;
+    const u8 *px = __atomic_load_n(&textures[idx].rgba, __ATOMIC_ACQUIRE);
+    if (!px) return 0;
+    u64 h = 1469598103934665603ull;
+    for (u32 i = 0; i < 64u * 64u * 4u; i++) h = (h ^ px[i]) * 1099511628211ull;
+    u32 slot = next++ % 8u;
+    memo[slot].idx = idx;
+    memo[slot].gen = gen;
+    memo[slot].lamp = h == AC_ZERO_LAMP_GLOW;
+    return memo[slot].lamp;
+}
+
+/* Call for every draw, in order; `new_frame` on a frame's first one. */
+static int refl_classify(const ps2_vk_state *st, int new_frame) {
+    static u32 blocks, blocks_before;
+    static int in_block;
+    if (new_frame) {
+        /* Small batches without lamps come between full frames; they must not
+         * wipe what the last frame with lamps showed. */
+        if (blocks) blocks_before = blocks;
+        blocks = 0;
+        in_block = 0;
+    }
+    int additive = st->abe && st->tme && !st->tex_rt && st->alpha_a == 0
+                   && st->alpha_b == 2 && st->alpha_d == 1;
+    int lamp = additive && st->alpha_c == 0 && st->ate && st->atst == 0
+               && st->afail == 3 && refl_is_lamp(st->tex_index);
+    if (lamp && !in_block) blocks++;
+    in_block = lamp;
+    if (lamp) return blocks == 1 && blocks_before >= 2 ? REFL_GLINT : REFL_NONE;
+    if (additive && st->alpha_c == 1 && st->zte && st->ztst == 2
+        && st->zwrite && !st->date && st->tex_w == st->tex_h
+        && (st->tex_w == 128.0f || st->tex_w == 32.0f))
+        return REFL_SHINE;
+    return REFL_NONE;
+}
+
+/* The vertices to draw: brighter copies for a boosted reflection, NULL to
+ * leave the draw out (PS2_REFL_SKIP=env|floor, a diagnostic), else `v`. */
+static const ps2_vk_vertex *refl_apply(int kind, const ps2_vk_vertex *v, int n) {
+    static int skip = -1;
+    static ps2_vk_vertex *copy;
+    static int cap;
+    if (skip < 0) {
+        const char *e = PS2_DEVENV("PS2_REFL_SKIP");
+        skip = !e ? 0 : !strcmp(e, "env") ? REFL_SHINE
+                  : !strcmp(e, "floor") ? REFL_GLINT : 0;
+    }
+    if (kind == REFL_NONE) return v;
+    if (kind == skip) return NULL;
+    float k = kind == REFL_SHINE ? ps2_cfg.aircraft_shine : ps2_cfg.floor_glints;
+    if (!(k > 1.0f) || n <= 0) return v;
+    if (n > cap) {
+        ps2_vk_vertex *bigger = (ps2_vk_vertex *)realloc(copy, sizeof *copy * (size_t)n);
+        if (!bigger) return v;
+        copy = bigger;
+        cap = n;
+    }
+    for (int i = 0; i < n; i++) {
+        copy[i] = v[i];
+        copy[i].r *= k;
+        copy[i].g *= k;
+        copy[i].b *= k;
+    }
+    return copy;
+}
+
 static void rec_one(int topology, const ps2_vk_state *st,
                     const ps2_vk_vertex *v, int n, u32 flags, u32 depth_key) {
     vk_draw *d;
-    if (st->tme && !st->tex_rt && st->tex_index < ntextures)
+    int refl = 0;
+#if PS2_GAME_ACZERO
+    refl = refl_classify(st, rec_ndraws == rec_field_start());
+#endif
+    {   ps2_diag_tex used = { -1, NULL, 0, 0 };
+        if (st->tme && !st->tex_rt && st->tex_index < ntextures) {
+            used.index = (int)st->tex_index;
+            used.rgba = __atomic_load_n(&textures[used.index].rgba, __ATOMIC_ACQUIRE);
+            used.w = textures[used.index].w;
+            used.h = textures[used.index].h;
+        }
+        ps2_diag_capture_draw(topology, st, v, n, depth_key, refl,
+                              rec_ndraws == 0, &used);
+    }
+#if PS2_GAME_ACZERO
+    v = refl_apply(refl, v, n);
+    if (!v) return;
+#endif
+    if (st->tme && !st->tex_rt && st->tex_index < ntextures) {
         textures[st->tex_index].rec_seq = tex_rec_seq;
+        if (!textures[st->tex_index].rgba && stat_tex_bad_draw++ < 4)
+            ps2_log("vk: texture check: draw uses emptied slot %u", st->tex_index);
+    }
     for (u32 ch = 0; ch < 4; ch++)
         if (((st->fb_mask >> (ch * 8u)) & 255u) == 255u)
             depth_key |= 1u << (5u + ch);
     if (st->fb_psm == 1u) depth_key |= 1u << 8;
-    if (rec_ndraws && rec_native_mark != PS2_VK_NATIVE_MESH) {
+    if (rec_ndraws > rec_field_start() && rec_native_mark != PS2_VK_NATIVE_MESH) {
         d = &rec_draws[rec_ndraws - 1];
         if (d->native == rec_native_mark && d->topology == (u16)topology
             && d->tex == (u16)(st->tme && !st->tex_rt ? st->tex_index : 0xFFFFu)
@@ -4965,7 +5505,8 @@ static void rec_one(int topology, const ps2_vk_state *st,
             && d->tex_w == st->tex_w && d->tex_h == st->tex_h
             && d->date == (u16)st->date
             && d->fogcol == st->fogcol
-            && d->wrap == (st->wms | (st->wmt << 2))
+            && d->wrap == (st->wms | (st->wmt << 2)
+                           | (st->native_region ? 0x100u : 0u))
             && d->minu == (u16)st->minu && d->maxu == (u16)st->maxu
             && d->minv == (u16)st->minv && d->maxv == (u16)st->maxv
             && d->scissor[0] == st->scissor[0] && d->scissor[1] == st->scissor[1]
@@ -5043,7 +5584,7 @@ void ps2_vk_native_draw(const ps2_vk_native *nd, const ps2_vk_vertex *v, int n) 
         rec_overflow = 1;
         return;
     }
-    if (rec_ndraws) {
+    if (rec_ndraws > rec_field_start()) {
         d = &rec_draws[rec_ndraws - 1];
         if (d->native == (u16)nd->pass && d->tex == (u16)nd->tex
             && d->rt == (u16)nd->rt && d->zrt == (u16)nd->zrt
@@ -5084,151 +5625,29 @@ void ps2_vk_native_draw(const ps2_vk_native *nd, const ps2_vk_vertex *v, int n) 
     rec_nverts += (u32)n;
 }
 
-u32 ps2_vk_texture_native(u32 src, u32 x, u32 y, u32 w, u32 h) {
-    static u8 *buf;
-    static size_t cap;
-    vk_texture *s;
-    const u8 *px;
-    u64 key;
-    u32 hash, idx, levels = 1;
-    if (!vk_ready || src >= ntextures) return 0xFFFFFFFFu;
-    s = &textures[src];
-    px = __atomic_load_n(&s->rgba, __ATOMIC_ACQUIRE);
-    if (!px || s->levels > 1u || x >= s->w || y >= s->h) return 0xFFFFFFFFu;
-    if (w > s->w - x) w = s->w - x;
-    if (h > s->h - y) h = s->h - y;
-    if (!w || !h) return 0xFFFFFFFFu;
-    key = (1ull << 63) | ((s->key * 0x9E3779B97F4A7C15ull) >> 1);
-    key ^= ((u64)x << 42) ^ ((u64)y << 30) ^ ((u64)w << 16) ^ (u64)h;
-    key |= 1ull << 63;
-    hash = (s->hash * 16777619u) ^ (x * 73856093u) ^ (y * 19349663u)
-         ^ (w * 83492791u) ^ h;
-    for (s32 i = tex_first(key); i >= 0; i = tex_next[i])
-        if (textures[i].key == key && textures[i].hash == hash
-            && textures[i].w == w && textures[i].h == h) {
-            textures[i].rec_seq = tex_rec_seq;
-            return (u32)i;
-        }
-    if ((size_t)w * h * 4u > cap) {
-        u8 *n = (u8 *)realloc(buf, (size_t)w * h * 4u);
-        if (!n) return 0xFFFFFFFFu;
-        buf = n;
-        cap = (size_t)w * h * 4u;
-    }
-    for (u32 r = 0; r < h; r++)
-        memcpy(buf + (size_t)r * w * 4u, px + ((size_t)(y + r) * s->w + x) * 4u,
-               (size_t)w * 4u);
-    idx = ps2_vk_texture(key, hash, buf, w, h);
-    if (idx == 0xFFFFFFFFu) return idx;
-    while ((w >> levels) || (h >> levels)) levels++;
-    if (!textures[idx].image) textures[idx].levels = levels;
-    return textures[idx].levels > 1u ? idx : 0xFFFFFFFFu;
-}
-
-u32 ps2_vk_texture_native_find(u64 key, u32 hash, u32 w, u32 h) {
-    if (!vk_ready || !w || !h) return 0xFFFFFFFFu;
-    key |= 1ull << 63;
-    for (s32 i = tex_first(key); i >= 0; i = tex_next[i])
-        if (textures[i].key == key && textures[i].hash == hash
-            && textures[i].w == w && textures[i].h == h) {
-            textures[i].rec_seq = tex_rec_seq;
-            return (u32)i;
-        }
-    return 0xFFFFFFFFu;
-}
-
-u32 ps2_vk_texture_native_rgba(u64 key, u32 hash, const u8 *rgba, u32 w, u32 h) {
-    u32 idx, levels = 1;
-    if (!vk_ready || !w || !h) return 0xFFFFFFFFu;
-    idx = ps2_vk_texture_native_find(key, hash, w, h);
-    if (idx != 0xFFFFFFFFu) return idx;
-    key |= 1ull << 63;
-    idx = ps2_vk_texture(key, hash, rgba, w, h);
-    if (idx == 0xFFFFFFFFu) return idx;
-    while ((w >> levels) || (h >> levels)) levels++;
-    if (!textures[idx].image) textures[idx].levels = levels;
-    return textures[idx].levels > 1u ? idx : 0xFFFFFFFFu;
-}
-
-int ps2_vk_texture_is(u32 idx, u64 key, u32 hash) {
-    return idx < ntextures && textures[idx].key == key && textures[idx].hash == hash;
-}
-
-const u8 *ps2_vk_texture_pixels(u32 idx) {
-    return idx < ntextures ? __atomic_load_n(&textures[idx].rgba, __ATOMIC_ACQUIRE) : NULL;
-}
-
-void ps2_vk_texture_size(u32 idx, u32 *w, u32 *h) {
-    *w = idx < ntextures ? textures[idx].w : 0u;
-    *h = idx < ntextures ? textures[idx].h : 0u;
-}
-
-u32 ps2_vk_texture(u64 key, u32 hash, const u8 *rgba, u32 w, u32 h) {
-    size_t bytes = (size_t)w * h * 4u;
-    u32 i, spare = 0xFFFFFFFFu;
-    if (!vk_ready || !w || !h) return 0xFFFFFFFFu;
-    for (s32 c = tex_first(key); c >= 0; c = tex_next[c]) {
-        i = (u32)c;
-        if (textures[i].key != key || textures[i].w != w || textures[i].h != h)
-            continue;
-        if (textures[i].hash == hash) {
-            textures[i].rec_seq = tex_rec_seq;
-            return i;
-        }
-        if (spare == 0xFFFFFFFFu && textures[i].rgba
-            && (u32)(tex_rec_seq - textures[i].rec_seq) > 2u)
-            spare = i;
-    }
-    if (spare != 0xFFFFFFFFu) {
-        i = spare;
-        memcpy(textures[i].rgba_alt, rgba, bytes);
-        {   u8 *now_live = textures[i].rgba_alt;
-            textures[i].rgba_alt = textures[i].rgba;
-            __atomic_store_n(&textures[i].rgba, now_live, __ATOMIC_RELEASE);
-        }
-        textures[i].hash = hash;
-        textures[i].rec_seq = tex_rec_seq;
-        __atomic_add_fetch(&textures[i].generation, 1, __ATOMIC_RELEASE);
-        return i;
-    }
-    if (ntextures >= VK_MAX_TEXTURES || tex_bytes + bytes * 2u > VK_TEX_BYTES) {
-        static int said;
-        if (!said) {
-            said = 1;
-            ps2_log("vk: decoded-texture store exhausted -- %u textures, "
-                    "%.1f MB of %u MB, and a %ux%u one did not fit.  EVERY new "
-                    "texture from here on will be dropped and the draws using "
-                    "them will render untextured (white).",
-                    ntextures, (double)tex_bytes / (1024.0 * 1024.0),
-                    (unsigned)(VK_TEX_BYTES >> 20), w, h);
-        }
-        return 0xFFFFFFFFu;
-    }
-    i = ntextures++;
-    textures[i].key = key;
-    textures[i].hash = hash;
-    textures[i].w = w;
-    textures[i].h = h;
-    textures[i].rgba = (u8 *)malloc(bytes);
-    textures[i].rgba_alt = (u8 *)malloc(bytes);
-    if (!textures[i].rgba || !textures[i].rgba_alt) {
-        free(textures[i].rgba);
-        free(textures[i].rgba_alt);
-        textures[i].rgba = textures[i].rgba_alt = NULL;
-        ntextures--;
-        return 0xFFFFFFFFu;
-    }
-    memcpy(textures[i].rgba, rgba, bytes);
-    tex_index_add(i);
-    textures[i].uploaded_gen = 0;
-    textures[i].rec_seq = tex_rec_seq;
-    __atomic_store_n(&textures[i].generation, 1u, __ATOMIC_RELEASE);
-    tex_bytes += bytes * 2u;
-    return i;
+void tex_check_giveup(u32 i) {
+    int used = 0;
+    if (!tex_check_on()) return;
+    for (u32 k = 0; k < rec_ndraws && !used; k++) used = rec_draws[k].tex == i;
+    pthread_mutex_lock(&list_lock);
+    if (frame_requested && pub_draws)
+        for (u32 k = 0; k < pub_ndraws && !used; k++) used = pub_draws[k].tex == i;
+    pthread_mutex_unlock(&list_lock);
+    if (used && stat_tex_bad_giveup++ < 4)
+        ps2_log("vk: texture check: slot %u given up while a list still draws it", i);
 }
 
 void ps2_vk_invalidate(u32 base, u32 size) {
     (void)base; (void)size;
+}
+
+/* Room for at least one more field in the list being recorded? */
+static int rec_list_has_room(void) {
+    return slot_nmarks[rec_slot] < LIST_MAX_FIELDS - 1
+        && rec_nverts < VK_MAX_VERTS / 2u && rec_ndraws < VK_MAX_DRAWS / 2u
+        && rec_mesh->nrecs < MESH_MAX_VERTS / 2u
+        && rec_mesh->nidx < MESH_MAX_INDICES / 2u
+        && rec_mesh->nblocks < MESH_MAX_BLOCKS / 2u;
 }
 
 int ps2_vk_present(u32 disp_x, u32 disp_y, u32 disp_w, u32 disp_h, u32 rt) {
@@ -5244,22 +5663,17 @@ int ps2_vk_present(u32 disp_x, u32 disp_y, u32 disp_w, u32 disp_h, u32 rt) {
                     frame_done, frame_requested);
     }
     if (window_closed) return 0;
+    ps2_timing_poll(ps2_kernel_vblank_count());
+    ps2_trial_poll(ps2_kernel_vblank_count());
+    if (ps2_diag_pace_on())
+        ps2_diag_pace_game(vk_mono_ns(), ps2_kernel_vblank_count(), rec_ndraws,
+                           rec_nverts,
+                           __atomic_load_n(&frame_requested, __ATOMIC_RELAXED));
+    ps2_diag_capture_present();
 
-    {
-        static long shot_every = -1;
-        static u64 shot_calls;
-        if (shot_every < 0) {
-            const char *e = getenv("PS2_SHOT_EVERY");
-            shot_every = e ? strtol(e, NULL, 0) : 0;
-        }
-        if (shot_every > 0 && (shot_calls % (u64)shot_every) == 0) {
-            char nm[64];
-            snprintf(nm, sizeof nm, "out/shot_%06llu.ppm",
-                     (unsigned long long)shot_calls);
-            ps2_vk_screenshot(nm);
-        }
-        shot_calls++;
-    }
+    ps2_diag_shots_present();
+
+    if (ps2_diag_lockstep_due()) ps2_vk_lockstep = 1;
 
     pthread_mutex_lock(&list_lock);
     if (frame_requested && renderer_running > 0 && ps2_vk_lockstep) {
@@ -5279,10 +5693,48 @@ int ps2_vk_present(u32 disp_x, u32 disp_y, u32 disp_w, u32 disp_h, u32 rt) {
     } else {
         stall_drops = 0;
     }
+    if (replace) {
+        /* The renderer has not taken the last published field.  By default it
+         * is replaced and its draws are lost (counted below), although later
+         * fields may read the render targets they would have changed.  With
+         * "keep skipped drawing" ([timing] keep_skipped_drawing = 1, or
+         * PS2_DROP_LISTS=0) recording goes on after them and only the newest
+         * field is shown; experimental, much slower under heavy load. */
+        if (!ps2_timing(PS2_T_KEEP)) {
+            stat_lost_lists++;
+            stat_lost_draws += pub_ndraws;
+        } else if (rec_list_has_room()) {
+            u32 n = slot_nmarks[rec_slot];
+            if (rec_ndraws && (!n || slot_mark[rec_slot][n - 1] != rec_ndraws))
+                slot_mark[rec_slot][slot_nmarks[rec_slot]++] = rec_ndraws;
+            stat_kept++;
+            pthread_mutex_unlock(&list_lock);
+            return !window_closed;
+        } else {   /* full: wait for the renderer */
+            u64 until = vk_mono_ns() + 5000000000ull;
+            stat_kept_waits++;
+            while (frame_requested && renderer_running > 0 && !window_closed
+                   && vk_mono_ns() < until) {
+                struct timespec ts;
+                clock_gettime(CLOCK_REALTIME, &ts);
+                ts.tv_nsec += 100 * 1000 * 1000;
+                if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
+                pthread_cond_timedwait(&list_cv, &list_lock, &ts);
+            }
+            if (frame_requested && renderer_running > 0 && !window_closed) {
+                ps2_log("vk: renderer has not taken a field in 5 s -- ending the "
+                        "run so the summary is written.");
+                ps2_request_exit();
+            } else {
+                replace = 0;
+                stall_drops = 0;
+            }
+        }
+    }
     {
         static int tf = -1;
         static u64 p_kick, p_adc, p_prim;
-        if (tf < 0) { const char *e = getenv("PS2_TRACE_FIELD");
+        if (tf < 0) { const char *e = PS2_DEVENV("PS2_TRACE_FIELD");
                       tf = e ? (int)strtol(e, NULL, 0) : 0; }
         if (tf > 0) {
             tf--;
@@ -5301,6 +5753,8 @@ int ps2_vk_present(u32 disp_x, u32 disp_y, u32 disp_w, u32 disp_h, u32 rt) {
     pub_nverts = rec_nverts;
     pub_ndraws = rec_ndraws;
     pub_mesh   = rec_mesh;
+    pub_mark   = slot_mark[rec_slot];
+    pub_nmarks = slot_nmarks[rec_slot];
     {   int next = replace ? pub_slot : (0 + 1 + 2) - pub_slot - rec_slot;
         pub_slot = rec_slot;
         rec_slot = next;
@@ -5309,6 +5763,7 @@ int ps2_vk_present(u32 disp_x, u32 disp_y, u32 disp_w, u32 disp_h, u32 rt) {
     rec_draws  = slot_draws[rec_slot];
     rec_nverts = 0;
     rec_ndraws = 0;
+    slot_nmarks[rec_slot] = 0;
     rec_mesh   = &slot_mesh[rec_slot];
     rec_mesh->nrecs = rec_mesh->nidx = rec_mesh->nblocks = 0;
     if (disp_w) present_w = disp_w;
@@ -5351,11 +5806,23 @@ void ps2_vk_stats(u64 *f, u64 *d, u64 *v, u64 *t) {
 
 void ps2_video_report(void) {
     if (!vk_ready) { ps2_log("vk: renderer was not active"); return; }
+    if (gp_on()) gp_report("whole run");
     ps2_log("vk: %llu frames, %llu draw calls, %llu vertices, "
             "%llu texture uploads (%u cached, %.1f MB)",
             (unsigned long long)stat_frames, (unsigned long long)stat_draws,
             (unsigned long long)stat_verts, (unsigned long long)stat_texuploads,
             ntextures, (double)tex_bytes / (1024.0 * 1024.0));
+    ps2_log("vk: texture store: limit %.0f MB; %llu slots reused for a new texture "
+            "of the same size, %llu others emptied for room, %llu textures refused",
+            (double)tex_limit() / (1024.0 * 1024.0),
+            (unsigned long long)stat_tex_recycled,
+            (unsigned long long)stat_tex_emptied,
+            (unsigned long long)stat_tex_refused);
+    if (tex_check_on())
+        ps2_log("vk: texture check: %llu slots given up while still drawn, "
+                "%llu draws of an emptied slot",
+                (unsigned long long)stat_tex_bad_giveup,
+                (unsigned long long)stat_tex_bad_draw);
     {   VkDeviceSize used = 0;
         for (u32 i = 0; i < ntexmem; i++) used += texmem[i].used;
         ps2_log("vk: %u pipelines (%llu built ahead from earlier sessions, cache %s); "
@@ -5394,8 +5861,13 @@ void ps2_video_report(void) {
         ps2_log("vk: 2D overlay -- %llu copies of slot 0's colour into another target "
                 "kept the draws before them in place", (unsigned long long)stat_ov_rgbreads);
     if (stat_dropped)
-        ps2_log("vk: %llu fields dropped (replaced by a newer one before the "
-                "renderer took them)", (unsigned long long)stat_dropped);
+        ps2_log("vk: %llu times the renderer had not taken the last field: %llu "
+                "fields kept and drawn with a later one, %llu waits with the list "
+                "full, %llu lists discarded (%llu draws lost)",
+                (unsigned long long)stat_dropped, (unsigned long long)stat_kept,
+                (unsigned long long)stat_kept_waits,
+                (unsigned long long)stat_lost_lists,
+                (unsigned long long)stat_lost_draws);
 }
 
 static int write_ppm(const char *path, const u8 *px, u32 ox, u32 oy,
@@ -5411,19 +5883,6 @@ static int write_ppm(const char *path, const u8 *px, u32 ox, u32 oy,
             fputc(row[x * 4 + 1], fp);
             fputc(row[x * 4 + 2], fp);
         }
-    }
-    fclose(fp);
-    return 0;
-}
-
-static int write_alpha_pgm(const char *path, const u8 *px, u32 w, u32 h) {
-    FILE *fp = fopen(path, "wb");
-    u32 x, y;
-    if (!fp) return -1;
-    fprintf(fp, "P5\n%u %u\n255\n", w, h);
-    for (y = 0; y < h; y++) {
-        const u8 *row = px + (size_t)y * read_w * 4;
-        for (x = 0; x < w; x++) fputc(row[x * 4 + 3], fp);
     }
     fclose(fp);
     return 0;
@@ -5646,7 +6105,7 @@ int ps2_vk_screenshot(const char *path) {
     if (!vk_ready) return -1;
     pthread_mutex_lock(&list_lock);
     pthread_mutex_lock(&gpu_lock);
-    if (ov_presented && !getenv("PS2_SHOT_NO_OVERLAY") && readback_overlay() == 0) {
+    if (ov_presented && !ps2_diag_no_overlay_shot() && readback_overlay() == 0) {
         u32 k = ov_k, iw = ov_cw * k;
         u32 pw = present_w * k, ph = present_h * k;
         ox = present_x * k; oy = present_y * k;
@@ -5668,61 +6127,25 @@ int ps2_vk_screenshot(const char *path) {
         pthread_mutex_unlock(&list_lock);
         return fp ? 0 : -1;
     }
-    if (readback_targets(getenv("PS2_DUMP_RTS") != NULL) != 0) {
+    if (readback_targets(ps2_diag_want_rts()) != 0) {
         pthread_mutex_unlock(&gpu_lock);
         pthread_mutex_unlock(&list_lock);
         return -1;
     }
-    if (swap_ptr && swap_w && getenv("PS2_DUMP_SWAP")) {
-        u32 sw2 = read_w;
-        read_w = swap_w;
-        if (write_ppm("ps2_swapchain.ppm", (const u8 *)swap_ptr, 0, 0,
-                      swap_w, swap_h) == 0)
-            ps2_log("vk: swapchain written to ps2_swapchain.ppm (%ux%u)",
-                    swap_w, swap_h);
-        read_w = sw2;
-    }
-    if (depth_ptr && depth_w && want_depth_dump()) {
-        const float *d = (const float *)depth_ptr;
-        float lo = 1e30f, hi = -1e30f;
-        u32 n = depth_w * depth_h, k;
-        FILE *dp;
-        for (k = 0; k < n; k++) { if (d[k] < lo) lo = d[k]; if (d[k] > hi) hi = d[k]; }
-        ps2_log("vk: depth buffer of target 0 spans %.6f .. %.6f", (double)lo, (double)hi);
-        dp = fopen("ps2_depth.pgm", "wb");
-        if (dp) {
-            float span = (hi > lo) ? (hi - lo) : 1.0f;
-            fprintf(dp, "P5\n%u %u\n255\n", depth_w, depth_h);
-            for (k = 0; k < n; k++) {
-                float v = (d[k] - lo) / span;
-                int b = (int)(v * 255.0f + 0.5f);
-                fputc(b < 0 ? 0 : b > 255 ? 255 : b, dp);
-            }
-            fclose(dp);
-            ps2_log("vk: depth written to ps2_depth.pgm (%ux%u)", depth_w, depth_h);
-        }
-    }
-    if (getenv("PS2_DUMP_RTS")) {
-        u32 ti;
-        for (ti = 0; ti < RT_SLOTS; ti++) {
-            char nm[256];
-            if (!rts[ti].created) continue;
-            snprintf(nm, sizeof nm, "ps2_rt%u.ppm", ti);
-            if (write_ppm(nm, (const u8 *)read_ptr + read_off[ti],
-                          0, 0, read_w, read_h) == 0)
-                ps2_log("vk: target %u written to %s (%ux%u)%s", ti, nm,
-                        read_w, read_h, ti == read_slot ? "  <- displayed" : "");
-            if (getenv("PS2_DUMP_ALPHA")) {
-                snprintf(nm, sizeof nm, "ps2_rt%u_alpha.pgm", ti);
-                write_alpha_pgm(nm, (const u8 *)read_ptr + read_off[ti],
-                                read_w, read_h);
-            }
-        }
+    {   ps2_diag_buffers b = {
+            .swap = (const u8 *)swap_ptr, .swap_w = swap_w, .swap_h = swap_h,
+            .depth = (const float *)depth_ptr,
+            .depth_w = depth_w, .depth_h = depth_h,
+            .rt_w = read_w, .rt_h = read_h, .shown = read_slot };
+        _Static_assert(RT_SLOTS <= PS2_DIAG_RTS, "every target can be dumped");
+        for (u32 ti = 0; ti < RT_SLOTS; ti++)
+            if (rts[ti].created) b.rt[ti] = (const u8 *)read_ptr + read_off[ti];
+        ps2_diag_dump_buffers(&b);
     }
     px = (const u8 *)read_ptr + read_off[read_slot];
     ox = present_x * rt_scale;
     oy = present_y * rt_scale;
-    if (getenv("PS2_FULL_RT")) { w = read_w; h = read_h; ox = oy = 0; }
+    if (ps2_diag_full_rt()) { w = read_w; h = read_h; ox = oy = 0; }
     else {
         u32 pw = present_w * rt_scale, ph = present_h * rt_scale;
         w = pw && pw <= read_w ? pw : read_w;

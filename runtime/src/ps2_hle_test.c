@@ -1,6 +1,7 @@
 #include "ps2_runtime.h"
 #include "ps2_hle.h"
 #include "ps2_vfs.h"
+#include "ps2_game.h"
 #include <string.h>
 
 void hle_sceSifAllocIopHeap(ps2_ctx *);
@@ -67,7 +68,7 @@ int ps2_hle_selftest(const char *disc) {
     ps2_w8(recv, 0xff);
     fail += invoke(hle_sceVibGetProfile, 0, recv, 0) != 1;
     fail += ps2_r8(recv) != 3;
-    {
+    if (PS2_GAME_AC5) {     /* calls an AC5 function by address */
         ps2_ctx guest = {0};
         ps2_w32(send + 580, 0);
         ps2_w32(send + 616, 0);
@@ -97,7 +98,7 @@ int ps2_hle_selftest(const char *disc) {
         fail += ps2_vfs_open(disc) != 0;
         fail += ps2_rpc_call(0x80000593u, 3, 0, 0, recv, 4) != 0;
         fail += ps2_r32(recv) != 0x14;
-        const char path[] = "cd:\\BIN\\RADIOEE.PAC";
+        const char path[] = PS2_GAME_RADIO_ARCHIVE;
         ps2_w32(send + 0x18, sizeof(path));
         ps2_put_mem(send + 0x1c, path, sizeof(path));
         ps2_rpc_call(0x4e554649u, 1, send, 64, recv, 4);

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ps2recomp_ac5 C CXX)
+project(ps2recomp_ace C CXX)
 
 set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -14,7 +14,18 @@ set(GEN_OPT "-O1")
 set(CMAKE_C_FLAGS_RELEASE "-O2")
 set(CMAKE_CXX_FLAGS_RELEASE "-O2")
 
-option(PS2_DIAG "compile the entry histogram and the guest-store watch in" OFF)
+option(PS2_DIAG "developer build: diagnostic tools and switches" OFF)
+
+# Which game the runtime is built for.  The generated code must come from the
+# same executable.  It names the program (ac5 or aczero) and, for AC Zero,
+# defines PS2_GAME_ACZERO=1 (see runtime/include/ps2_game.h).
+set(PS2_GAME "ac5" CACHE STRING "game to build: ac5 or aczero")
+set_property(CACHE PS2_GAME PROPERTY STRINGS ac5 aczero)
+if(PS2_GAME STREQUAL "aczero")
+  add_compile_definitions(PS2_GAME_ACZERO=1)
+elseif(NOT PS2_GAME STREQUAL "ac5")
+  message(FATAL_ERROR "PS2_GAME must be ac5 or aczero, not '${PS2_GAME}'")
+endif()
 
 find_package(Threads REQUIRED)
 
@@ -23,8 +34,9 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL3 REQUIRED sdl3)
 
 set(PS2_GENERATED_DIR "generated" CACHE STRING
-    "recompiler output directory, relative to the source tree")
-set(GEN_DIR "${CMAKE_SOURCE_DIR}/${PS2_GENERATED_DIR}")
+    "recompiler output directory, absolute or relative to the source tree")
+get_filename_component(GEN_DIR "${PS2_GENERATED_DIR}" ABSOLUTE
+                       BASE_DIR "${CMAKE_SOURCE_DIR}")
 
 file(GLOB GENERATED_SOURCES CONFIGURE_DEPENDS "${GEN_DIR}/ps2_code_*.c")
 list(APPEND GENERATED_SOURCES
@@ -42,8 +54,12 @@ set(RUNTIME_SOURCES
     runtime/src/ps2_core.c
     runtime/src/ps2_hostprof.c
     runtime/src/ps2_hw.c
+    runtime/src/ps2_aspect.c
+    runtime/src/ps2_aspect_rule.c
+    runtime/src/ps2_jetfix.c
     runtime/src/ps2_gfxq.c
     runtime/src/ps2_gs.c
+    runtime/src/ps2_gs_texskip.c
     runtime/src/ps2_vu.c
     runtime/src/ps2_ipu.c
     runtime/src/ps2_kernel.c
@@ -59,16 +75,25 @@ set(RUNTIME_SOURCES
     runtime/src/ps2_hle_pad.c
     runtime/src/ps2_hle_iop.c
     runtime/src/ps2_video.c
+    runtime/src/ps2_vk_texstore.c
+    runtime/src/ps2_vk_texhd.c
+    runtime/src/ps2_vk_ao.c
     runtime/src/ps2_state.c
     runtime/src/ps2_capture.c
     runtime/src/ps2_statecap.c
     runtime/src/ps2_settings.c
     runtime/src/ps2_mod.c
     runtime/src/ps2_hook.c
+    runtime/src/ps2_aspect.c
     runtime/src/ps2_modapi.c
     runtime/src/ps2_patch.c
     runtime/src/ps2_params.c
     runtime/src/ps2_lua.c
+    runtime/src/ps2_texdump.c
+    runtime/src/ps2_texrep.c
+    runtime/src/ps2_texseen.c
+    runtime/src/ps2_texhd.c
+    runtime/src/ps2_wic.c
     runtime/src/ps2_ui.cpp
     runtime/src/rn/rn_census.c
     runtime/src/rn/rn_2d.c
@@ -84,6 +109,17 @@ set(RUNTIME_SOURCES
     runtime/src/rn/rn_screen.c
     runtime/src/rn/rn_tap.c
     runtime/src/ps2_main.c)
+
+# Developer tools.
+if(PS2_DIAG)
+  list(APPEND RUNTIME_SOURCES
+       runtime/diag/ps2_diag_capture.c
+       runtime/diag/ps2_diag_shots.c
+       runtime/diag/ps2_diag_pace.c
+       runtime/diag/ps2_diag_gs.c
+       runtime/diag/ps2_diag_cycles.c
+       runtime/diag/ps2_diag_keys.c)
+endif()
 
 set(LUA_DIR "${CMAKE_SOURCE_DIR}/third_party/lua")
 file(GLOB LUA_SOURCES CONFIGURE_DEPENDS "${LUA_DIR}/*.c")
@@ -103,14 +139,24 @@ set(IMGUI_SOURCES
 set_source_files_properties(${IMGUI_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
 list(APPEND RUNTIME_SOURCES ${IMGUI_SOURCES})
 
-add_executable(ac5 ${RUNTIME_SOURCES} ${GENERATED_SOURCES})
-target_include_directories(ac5 PRIVATE runtime/include "${GEN_DIR}"
+add_executable(${PS2_GAME} ${RUNTIME_SOURCES} ${GENERATED_SOURCES})
+target_include_directories(${PS2_GAME} PRIVATE runtime/include "${GEN_DIR}"
                                        ${IMGUI_DIR} ${IMGUI_DIR}/backends
                                        ${SDL3_INCLUDE_DIRS} ${Vulkan_INCLUDE_DIRS})
-target_link_directories(ac5 PRIVATE ${SDL3_LIBRARY_DIRS})
-target_link_libraries(ac5 PRIVATE Threads::Threads m ${CMAKE_DL_LIBS}
-                                  ${SDL3_LIBRARIES} Vulkan::Vulkan lua54)
-target_link_options(ac5 PRIVATE -static-libstdc++ -static-libgcc)
+target_link_directories(${PS2_GAME} PRIVATE ${SDL3_LIBRARY_DIRS})
+# zlib for texture dumps, linked statically so no extra DLL has to be copied.
+get_filename_component(PS2_CC_BIN "${CMAKE_C_COMPILER}" DIRECTORY)
+find_library(PS2_ZLIB NAMES libz.a z HINTS "${PS2_CC_BIN}/../lib" REQUIRED)
+# xxHash (BSD-2-Clause), used to name textures the way PCSX2 does.
+set_source_files_properties(runtime/src/ps2_texrep.c PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/xxhash")
+target_link_libraries(${PS2_GAME} PRIVATE Threads::Threads m ${CMAKE_DL_LIBS}
+                                  ${SDL3_LIBRARIES} Vulkan::Vulkan lua54 ${PS2_ZLIB})
+target_link_options(${PS2_GAME} PRIVATE -static-libstdc++ -static-libgcc)
+if(WIN32)
+  # Windows' imaging component, for JPEG replacement textures.
+  target_link_libraries(${PS2_GAME} PRIVATE windowscodecs ole32 uuid)
+endif()
 
 option(PS2_HOOK_ENTRIES "patchable entry sleds in generated code, for mod hooks" ON)
 set(GEN_COMPILE_OPTIONS "${GEN_OPT}" "-DPS2_GENERATED_CODE=1")
@@ -120,14 +166,15 @@ endif()
 set_source_files_properties(${GENERATED_SOURCES} PROPERTIES
                             COMPILE_OPTIONS "${GEN_COMPILE_OPTIONS}")
 
-set(HOT_SOURCES runtime/src/ps2_vu.c runtime/src/ps2_gs.c runtime/src/ps2_hw.c)
+set(HOT_SOURCES runtime/src/ps2_vu.c runtime/src/ps2_gs.c
+                runtime/src/ps2_gs_texskip.c runtime/src/ps2_hw.c)
 set_source_files_properties(${HOT_SOURCES} PROPERTIES COMPILE_OPTIONS "-O3")
 
 if(PS2_DIAG)
-  target_compile_definitions(ac5 PRIVATE PS2_DIAG=1)
+  target_compile_definitions(${PS2_GAME} PRIVATE PS2_DIAG=1)
 endif()
 
-target_compile_options(ac5 PRIVATE
+target_compile_options(${PS2_GAME} PRIVATE
     -fno-strict-aliasing
     -fwrapv
     -Wall -Wextra
@@ -140,6 +187,8 @@ list(REMOVE_ITEM REPLAY_SOURCES runtime/src/ps2_main.c
                                 runtime/src/ps2_modapi.c
                                 runtime/src/ps2_mod.c
                                 runtime/src/ps2_hook.c
+                                runtime/src/ps2_aspect.c
+                                runtime/src/ps2_jetfix.c
                                 runtime/src/ps2_patch.c
                                 runtime/src/ps2_params.c
                                 runtime/src/rn/rn_intent.c
@@ -155,7 +204,7 @@ target_include_directories(gsreplay PRIVATE runtime/include "${GEN_DIR}"
                                             ${Vulkan_INCLUDE_DIRS})
 target_link_directories(gsreplay PRIVATE ${SDL3_LIBRARY_DIRS})
 target_link_libraries(gsreplay PRIVATE Threads::Threads m
-                                       ${SDL3_LIBRARIES} Vulkan::Vulkan)
+                                       ${SDL3_LIBRARIES} Vulkan::Vulkan ${PS2_ZLIB})
 target_link_options(gsreplay PRIVATE -static-libstdc++ -static-libgcc)
 if(PS2_DIAG)
   target_compile_definitions(gsreplay PRIVATE PS2_DIAG=1)
@@ -176,7 +225,7 @@ set(SHADER_OUT "${CMAKE_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${SHADER_OUT}")
 set(SPV_FILES)
 foreach(SH gs.vert gs.frag gs_zcopy.frag colclip.frag present.vert present.frag
-           rn_vis.frag rn_sun.vert rn_sun.frag mesh.vert mesh.frag)
+           rn_vis.frag rn_sun.vert rn_sun.frag mesh.vert mesh.frag ao.frag)
   add_custom_command(
     OUTPUT "${SHADER_OUT}/${SH}.spv"
     COMMAND "${GLSLC}" -O "${CMAKE_SOURCE_DIR}/runtime/shaders/${SH}"
@@ -186,7 +235,7 @@ foreach(SH gs.vert gs.frag gs_zcopy.frag colclip.frag present.vert present.frag
   list(APPEND SPV_FILES "${SHADER_OUT}/${SH}.spv")
 endforeach()
 add_custom_target(shaders ALL DEPENDS ${SPV_FILES})
-add_dependencies(ac5 shaders)
+add_dependencies(${PS2_GAME} shaders)
 add_dependencies(gsreplay shaders)
 
 include(CheckCSourceCompiles)

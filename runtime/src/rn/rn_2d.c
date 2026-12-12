@@ -1,5 +1,6 @@
 #include "rn_int.h"
 #include "ps2_settings.h"
+#include "ps2_game.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -109,7 +110,7 @@ static void element_end(void) {
     {   static FILE *lf;
         static int init;
         if (!init) {
-            const char *p = getenv("PS2_RN_2D_LOG");
+            const char *p = PS2_DEVENV("PS2_RN_2D_LOG");
             init = 1;
             lf = p && *p ? fopen(p, "w") : NULL;
         }
@@ -291,16 +292,19 @@ void rn_gs_intent(const u8 *rec, u32 len) {
 
 void rn_claims_init(void) {
     static int done;
-    const char *e = getenv("PS2_RN_2D");
+    const char *e = PS2_DEVENV("PS2_RN_2D");
     if (done) return;
     done = 1;
+    /* The emitter ranges in rn_2d.c, rn_screen.c and rn_sun.c are AC5 code
+       addresses: leave every claim off and let the emulated GS draw it all. */
+    if (!PS2_GAME_AC5) return;
     rn_sun_init();
     rn_sky_init();
     rn_tri3d_init();
     rn_billboard_init();
     rn_worldtri_init();
     rn_screen_init();
-    {   const char *f = getenv("PS2_RN_FRONTEND");
+    {   const char *f = PS2_DEVENV("PS2_RN_FRONTEND");
         fe_on = !(f && *f == '0'); }
     on_2d = !(e && *e == '0');
     rn_claims_on = on_2d || rn_sun_on || rn_sky_on || rn_tri3d_on || rn_billboard_on

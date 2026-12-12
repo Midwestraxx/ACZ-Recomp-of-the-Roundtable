@@ -42,30 +42,6 @@ void ps2_log(const char *fmt, ...) {
     fflush(ps2_logfp);
 }
 
-u32 ps2_watch_addr, ps2_watch_last;
-static u64 ps2_watch_hits;
-
-void ps2_watch_hit(u32 addr, u64 val, int width) {
-    u64 n = ++ps2_watch_hits;
-    if (n > 4000) return;
-    ps2_log("watch: %08X <- %0*llX (%d bytes)", addr, width * 2,
-            (unsigned long long)val, width);
-#if PS2_TRACE_CALLS
-    {
-        unsigned i;
-        char line[256];
-        int k = 0;
-        for (i = 6; i > 0 && k < 200; i--) {
-            u32 a = ps2_trace_ring[(ps2_trace_pos - i) & (PS2_TRACE_RING - 1)];
-            const char *nm = ps2_symbol_name(a);
-            k += snprintf(line + k, sizeof line - (size_t)k, " %08X%s%s", a,
-                          nm ? ":" : "", nm ? nm : "");
-        }
-        ps2_log("   from%s", line);
-    }
-#endif
-}
-
 void ps2_dump_trace(const char *why) {
 #if PS2_TRACE_CALLS
     unsigned n = ps2_trace_pos < PS2_TRACE_RING ? ps2_trace_pos : PS2_TRACE_RING;
@@ -616,7 +592,7 @@ static double ps2_phase_wall0;
 static double ps2_phase_hz;
 
 void ps2_phase_init(void) {
-    const char *e = getenv("PS2_PROFILE_PHASES");
+    const char *e = PS2_DEVENV("PS2_PROFILE_PHASES");
     ps2_phase_on = e && *e && *e != '0';
     memset(ps2_phase_cycles, 0, sizeof ps2_phase_cycles);
     memset(ps2_phase_self, 0, sizeof ps2_phase_self);
@@ -719,7 +695,7 @@ static void *samp_main(void *unused) {
 }
 
 void ps2_sampler_start(void) {
-    const char *e = getenv("PS2_PROFILE_GUEST");
+    const char *e = PS2_DEVENV("PS2_PROFILE_GUEST");
     if (!e || !*e || *e == '0') return;
 #if !PS2_TRACE_CALLS
     ps2_log("guest sampler: the call ring is disabled at build time");

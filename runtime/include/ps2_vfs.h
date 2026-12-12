@@ -26,6 +26,11 @@ int  ps2_vfs_read(const ps2_disc_file *f, u64 pos, u32 len, void *dst);
 int  ps2_vfs_read_guest(const ps2_disc_file *f, u64 pos, u32 len,
                         u32 guest_addr);
 
+/* 1 if DATA.TBL is the flat form (AC Zero): members are stored uncompressed and
+ * mods are served by generating DATA.TBL and DATA.PAC, so no guest hook is
+ * needed.  0 for the AC5 form, or when no archive is open. */
+int  ps2_vfs_pac_flat(void);
+
 u32  ps2_vfs_pac_changed(void);
 int  ps2_vfs_pac_is_changed(u32 member);
 

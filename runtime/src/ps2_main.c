@@ -1,3 +1,5 @@
+#include "ps2_diag.h"
+#include "ps2_jetfix.h"
 #include "ps2_runtime.h"
 #include "ps2_settings.h"
 #include "ps2_hle.h"
@@ -9,7 +11,9 @@
 #include "ps2_hook.h"
 #include "ps2_modapi.h"
 #include "ps2_vfs.h"
+#include "ps2_game.h"
 #include "rn.h"
+#include "ps2_texrep.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -151,6 +155,7 @@ void ps2_finish(const char *why) {
     u32 vu_unknown;
     watchdog_armed = 0;
     ps2_gfxq_drain();
+    ps2_texrep_report();
     ps2_gs_stats(&prims, &pixels, &regs);
     ps2_vu_stats(&vu_unknown);
     ps2_vk_stats(&vf, &vd, &vv, &vt);
@@ -167,7 +172,7 @@ void ps2_finish(const char *why) {
         ps2_gs_shadow_report();
         ps2_gs_reg_hist_report();
         ps2_gif_tag_report();
-        if (ps2_verbose || getenv("PS2_CENSUS")) {
+        if (ps2_verbose || PS2_DEVENV("PS2_CENSUS")) {
             ps2_gs_trx_census_report();
             ps2_gs_tex_census_report();
             ps2_gs_texovl_report();
@@ -193,6 +198,7 @@ void ps2_finish(const char *why) {
     ps2_cdvd_report();
     ps2_mod_report();
     ps2_hook_report();
+    ps2_jetfix_report();
     rn_tap_report();
     rn_intent_report();
     rn_fixes_report();
@@ -526,29 +532,9 @@ int main(int argc, char **argv) {
         }
     }
 
-    {   const char *w = getenv("PS2_WATCH_MEM");
-#if !PS2_DIAG
-        if (w)
-            ps2_log("PS2_WATCH_MEM: the guest-store watch is not in this "
-                    "build.  It is a test on every guest store and costs "
-                    "16-18%% of the generated code, so it is a build option "
-                    "now: cmake -B build -DPS2_DIAG=ON");
-        w = NULL;
-#endif
-        if (w) {
-            const char *colon = strchr(w, ':');
-            ps2_watch_addr = (u32)strtoul(w, NULL, 0) & ~3u;
-            ps2_watch_last = colon ? ((u32)strtoul(colon + 1, NULL, 0) & ~3u)
-                                   : ps2_watch_addr;
-            if (ps2_watch_last < ps2_watch_addr)
-                ps2_watch_last = ps2_watch_addr;
-            if (ps2_watch_last == ps2_watch_addr)
-                ps2_log("watch: reporting every store to %08X",
-                        ps2_watch_addr);
-            else
-                ps2_log("watch: reporting every store to %08X..%08X",
-                        ps2_watch_addr, ps2_watch_last);
-        } }
+    ps2_jetfix_count_init();
+    ps2_diag_mem_watch_init();
+    ps2_log("game: " PS2_GAME_TITLE " (" PS2_GAME_ID ")");
     ps2_log("ps2recomp runtime: %u recompiled functions, entry %08X",
             ps2_func_count, ps2_entry_point);
     if (want_profile) {
@@ -566,12 +552,12 @@ int main(int argc, char **argv) {
         return ps2_ipu_selftest(ipu_test_file, ipu_test_frames);
     }
     {
-        const char *census = getenv("PS2_CENSUS");
+        const char *census = PS2_DEVENV("PS2_CENSUS");
         ps2_diag_armed = (census && atoi(census) != 0) || ps2_verbose ||
-            getenv("PS2_DUMP_TEX") || getenv("PS2_TEX_DETAIL") ||
-            getenv("PS2_TRACE_VU") || getenv("PS2_VU_WATCH") ||
-            getenv("PS2_VU_PROFILE");
-        ps2_log("diag: per-primitive censuses %s (PS2_CENSUS=1 enables; captures can arm temporarily)",
+            PS2_DEVENV("PS2_DUMP_TEX") || PS2_DEVENV("PS2_TEX_DETAIL") ||
+            PS2_DEVENV("PS2_TRACE_VU") || PS2_DEVENV("PS2_VU_WATCH") ||
+            PS2_DEVENV("PS2_VU_PROFILE");
+        ps2_log("diag: per-primitive censuses %s (captures can arm them temporarily)",
                 ps2_diag_armed ? "enabled" : "disabled");
     }
     ps2_phase_init();
@@ -620,14 +606,17 @@ int main(int argc, char **argv) {
         if (cap_at >= 0) ps2_cap_arm_at((u32)cap_at);
         ps2_gfxq_forbid("a capture is configured");
     }
+    ps2_settings_load();   /* the graphics thread option is read here */
     ps2_gfxq_init();
     ps2_build_dispatch();
-    if (getenv("PS2_HOOK_TEST")) {
+    if (PS2_DEVENV("PS2_HOOK_TEST")) {
         extern void ps2_hook_selftest_attach(void);
         ps2_hook_selftest_attach();
     }
     if (load_image(dir) != 0) return 1;
     ps2_mod_init();
+    ps2_jetfix_attach();
+    ps2_zero_aspect_attach();
     if (disc && ps2_vfs_open(disc) != 0)
         ps2_log("warning: no disc at '%s'; CDVD requests will fail", disc);
     ps2_mod_start();
@@ -645,9 +634,8 @@ int main(int argc, char **argv) {
         bad += nufile_selftest("\\SYSTEM.CNF;1");
         return bad ? 1 : 0;
     }
-    ps2_settings_load();
     ps2_video_hidden(want_hidden);
-    if (want_video && ps2_video_init("Ace Combat 5 - The Unsung War", 640, 448) != 0) {
+    if (want_video && ps2_video_init(PS2_GAME_TITLE, 640, 448) != 0) {
         ps2_log("warning: no video output; running headless");
         want_video = 0;
     }
@@ -659,7 +647,7 @@ int main(int argc, char **argv) {
     ps2_cpu.r[4].ud[0] = 0;
     ps2_cpu.r[5].ud[0] = 0;
     ps2_cpu.r[31].ud[0] = 0;
-    ps2_cpu.cop0[12] = 0x70000000u;
+    ps2_cpu.cop0[12] = PS2_COP0_STATUS_BOOT;
 
     {
         pthread_t wd;
@@ -685,6 +673,7 @@ int main(int argc, char **argv) {
         u64 prims, pixels, regs;
         u32 vu_unknown;
         ps2_gfxq_drain();
+        ps2_texrep_report();
         ps2_gs_stats(&prims, &pixels, &regs);
         ps2_vu_stats(&vu_unknown);
         ps2_log("---- run summary ----");

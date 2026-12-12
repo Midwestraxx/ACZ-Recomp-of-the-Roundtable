@@ -3,6 +3,7 @@
 #include "ps2_gfxq.h"
 #include "ps2_capture.h"
 #include "rn_int.h"
+#include "ps2_game.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -597,7 +598,8 @@ static int code_matches(u32 addr, u64 hash) {
 }
 
 void rn_intent_init(void) {
-    const char *e = getenv("PS2_RN_INTENTS");
+    const char *e = PS2_DEVENV("PS2_RN_INTENTS");
+    if (!PS2_GAME_AC5) return;
     if (e && *e == '0') {
         ps2_log("rn: render intents off (PS2_RN_INTENTS=0)");
         return;

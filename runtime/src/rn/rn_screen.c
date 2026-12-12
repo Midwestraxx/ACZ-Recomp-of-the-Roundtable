@@ -34,7 +34,7 @@ static int skipped(u32 site) {
     static int init;
     const char *p;
     if (!init) {
-        const char *e = getenv("PS2_RN_SCREEN_SKIP");
+        const char *e = PS2_DEVENV("PS2_RN_SCREEN_SKIP");
         init = 1;
         if (e) snprintf(list, sizeof list, "%s", e);
     }
@@ -251,7 +251,7 @@ static int claim(const struct ps2_vk_state *st, int kind,
 }
 
 void rn_screen_init(void) {
-    const char *e = getenv("PS2_RN_SCREEN");
+    const char *e = PS2_DEVENV("PS2_RN_SCREEN");
     rn_screen_on = !(e && *e == '0');
     if (rn_screen_on) ps2_vk_before_record = before_record;
 }

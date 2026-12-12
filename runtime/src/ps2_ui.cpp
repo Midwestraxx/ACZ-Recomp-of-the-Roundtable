@@ -1,6 +1,13 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "ps2_ui.h"
 #include "ps2_settings.h"
+#include "ps2_jetfix.h"
+#include "ps2_game.h"
+#include "ps2_texdump.h"
+#include "ps2_texrep.h"
+#include "ps2_texhd.h"
+#include "ps2_vk.h"
+#include "ps2_diag.h"
 
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
@@ -13,6 +20,7 @@
 #include <cstring>
 
 extern "C" void ps2_log(const char *fmt, ...);
+extern "C" int ps2_gfxq_on;
 
 namespace {
 
@@ -365,13 +373,13 @@ void resolution_controls() {
 }
 
 const char *const ASPECTS[] = {
-    "Stretch to fill the window", "Auto (4:3, or 16:9 with widescreen)", "4:3", "16:9", "Custom",
+    "Stretch to fill the window", "Auto (4:3, or 16:9 when the game is wide)", "4:3", "16:9", "Custom",
 };
 
 void aspect_controls() {
     if (ImGui::Combo("Aspect ratio", &ps2_cfg.aspect, ASPECTS, 5)) changed(0);
     help("The shape of the picture inside the window. Auto keeps the PS2's 4:3 picture "
-         "undistorted and becomes 16:9 when the widescreen patch is on. Stretch fills the "
+         "undistorted and becomes 16:9 when the game itself draws for 16:9. Stretch fills the "
          "window whatever its shape, which is how the runtime always behaved.");
     env_note("PS2_ASPECT", "overrides the aspect ratio");
     if (ps2_cfg.aspect == PS2_ASPECT_CUSTOM
@@ -379,7 +387,31 @@ void aspect_controls() {
         changed(0);
 }
 
+void game_169_control() {
+    bool on = ps2_cfg.game_169 != 0;
+    if (ImGui::Checkbox("Start the game in 16:9", &on)) {
+        ps2_cfg.game_169 = on;
+        if (on) {
+            ps2_cfg.game_169_declined = 0;
+            ps2_cfg.aspect = PS2_ASPECT_AUTO;
+        }
+        changed(0);
+    }
+    help("Sets the game's own screen-size option to 16:9, as if picked in its options "
+         "menu, for new games and loaded saves. Pick 4:3 in the game's menu and it stays "
+         "4:3. The game's 16:9 mode is its own: the flight view is a little wider but shows "
+         "less above and below, and menus and hangar are stretched sideways. A save made "
+         "while it is 16:9 keeps 16:9. Ticking this sets Aspect ratio to Auto.");
+    env_note("PS2_GAME_169", "overrides this");
+    ImGui::TextDisabled("The game's option now: %s%s", ps2_zero_game_wide() ? "16:9" : "4:3",
+                        on && ps2_cfg.game_169_declined ? " (4:3 picked in the game)" : "");
+}
+
 void widescreen_control() {
+    if (!PS2_GAME_AC5) {
+        game_169_control();
+        return;
+    }
     bool ws = ps2_cfg.widescreen != 0;
     if (ImGui::Checkbox("Widescreen (16:9)", &ws)) {
         ps2_cfg.widescreen = ws;
@@ -396,7 +428,7 @@ void widescreen_control() {
         help("The game's HUD is laid out for 4:3. Centred draws the screen-fixed parts -- "
              "tapes, readouts, radar, captions -- at their own proportions in the middle of "
              "the screen; markers placed on things in the world stay on them. Needs the "
-             "native 2D layer (on unless PS2_RN_2D=0).");
+             "native 2D layer.");
     }
     if (ws && ps2_cfg.aspect == PS2_ASPECT_STRETCH && g_window) {
         int w = 0, h = 0;
@@ -503,6 +535,30 @@ void internal_res_control() {
     internal_res_status();
 }
 
+void ao_controls() {
+#if PS2_GAME_ACZERO
+    static const char *const AO[] = { "Off", "On", "Shading only (to check it)" };
+    if (ImGui::Combo("Ambient occlusion", &ps2_cfg.ao, AO, 3)) changed(0);
+    help("Experimental. Darkens creases in the 3D scene, such as terrain folds. "
+         "The HUD, clouds and sky are not shaded. Tuned on one mission so far; "
+         "menus and the hangar may look outlined.");
+    if (ps2_cfg.ao != 0
+        && ImGui::SliderFloat("Occlusion strength", &ps2_cfg.ao_strength,
+                              0.0f, 1.0f, "%.2f"))
+        changed(0);
+    if (ImGui::SliderFloat("Aircraft shine", &ps2_cfg.aircraft_shine,
+                           1.0f, 3.0f, "%.2fx"))
+        changed(0);
+    help("Brightens the reflection the game already draws on aircraft. 1.00x is "
+         "the game's own look. High values can wash out bright spots.");
+    if (ImGui::SliderFloat("Hangar floor glints", &ps2_cfg.floor_glints,
+                           1.0f, 3.0f, "%.2fx"))
+        changed(0);
+    help("Brightens the lamps the game mirrors in the hangar floor. 1.00x is the "
+         "game's own look.");
+#endif
+}
+
 void tab_quick() {
     ImGuiStyle &st = ImGui::GetStyle();
     ImGui::SeparatorText("Graphics quality");
@@ -535,6 +591,7 @@ void tab_quick() {
     present_controls();
     bool fps = ps2_cfg.show_fps != 0;
     if (ImGui::Checkbox("Show FPS counter", &fps)) { ps2_cfg.show_fps = fps; changed(0); }
+    ao_controls();
 
     ImGui::SeparatorText("Controls");
     if (ImGui::Button("Keyboard bindings")) g_want_tab = TAB_KEYBOARD;
@@ -626,6 +683,34 @@ void tab_rendering() {
 
     env_note("PS2_NO_MIP", "turns the game's mipmaps off, which garbles distant terrain");
 
+#if PS2_DIAG
+    if (ImGui::Button("Capture this scene")) {
+        ps2_diag_capture_scene();
+        ps2_ui_set_visible(0);
+    }
+    help("Closes this menu and saves the next moment of the game "
+         "(picture, draw list and textures) into the captures folder, for looking "
+         "into how something is drawn. The files are the game's artwork.");
+#endif
+
+    ImGui::TextDisabled("Replacement textures and packs: Textures tab");
+
+    {
+        ps2_texdump_status dump;
+        ps2_texdump_get_status(&dump);
+        bool on = dump.enabled != 0;
+        if (ImGui::Checkbox("Save textures to texture_dumps (this session)", &on))
+            ps2_texdump_set_enabled(on);
+        help("For looking at the game's textures, and what could be replaced. Writes each "
+             "new one as a PNG as the game loads it, up to 6000 files or 400 MB. Off at "
+             "every start. The files are the game's artwork: don't share them. "
+             "Transparency is kept as the game stores it, so many look faint.");
+        if (dump.saved || dump.skipped_busy)
+            ImGui::Text("%u saved (%.0f MB), %u changing frames skipped%s", dump.saved,
+                        (double)dump.bytes / 1048576.0, dump.skipped_busy,
+                        dump.full ? " -- stopped" : "");
+    }
+
     ImGui::SeparatorText("Frames");
     bool di = ps2_cfg.deinterlace != 0;
     if (ImGui::Checkbox("Deinterlace", &di)) { ps2_cfg.deinterlace = di; gfx_changed(0); }
@@ -642,6 +727,13 @@ void tab_post() {
     if (ImGui::SliderFloat("Sharpening", &ps2_cfg.sharpen, 0.0f, 1.0f, "%.2f")) gfx_changed(0);
     help("Contrast-limited sharpening of the final picture. Counteracts the softness of "
          "scaling 640x448 up to a large window.");
+    static const char *const DEBAND[3] = { "Off", "Normal", "Strong" };
+    if (ImGui::Combo("Debanding", &ps2_cfg.deband, DEBAND, 3)) changed(0);
+    help("Smooths the faint stripes in skies and haze, which come from the picture's 8-bit "
+         "colour. A pixel moves only a few colour levels, and only where its surroundings are "
+         "nearly the same colour, so the HUD and texture detail stay as they are. Strong "
+         "reaches further and may flatten very faint detail.");
+    ao_controls();
 
     ImGui::SeparatorText("Colour");
     bool c = false;
@@ -816,6 +908,282 @@ void draw_fps() {
     ImGui::End();
 }
 
+/* One timing option.  Greyed out when a launch file or test has fixed it. */
+bool timing_check(const char *label, int which, int *value, const char *text) {
+    bool forced = ps2_timing_forced(which) != 0;
+    bool on = ps2_timing(which) != 0;
+    ImGui::BeginDisabled(forced);
+    bool hit = ImGui::Checkbox(label, &on);
+    ImGui::EndDisabled();
+    help(text);
+    if (forced) ImGui::TextColored(WARN, "  fixed by the launch file for this session");
+    if (hit && !forced) { *value = on ? 1 : 0; changed(0); }
+    return hit;
+}
+
+void tab_timing() {
+    ImGui::SeparatorText("Timing (experimental)");
+    ImGui::TextWrapped("For tracking down jitter and delay. With everything as shipped the game "
+                       "behaves as it always has. Change one thing at a time; each change is "
+                       "written to the log with the time.");
+    timing_check("Wait for graphics at the end of each frame", PS2_T_WAIT, &ps2_cfg.graphics_wait,
+                 "The original game waits here until the last frame's graphics have been "
+                 "processed. Without this the wait passes at once. Hidden tests showed more even "
+                 "pictures with it; not yet proven in play. Applies immediately.");
+    {
+        bool forced = ps2_timing_forced(PS2_T_AHEAD) != 0;
+        int idx = ps2_timing(PS2_T_AHEAD) <= 1 ? 0 : 1;
+        static const char *const AHEAD[2] = { "1 frame", "2 frames (usual)" };
+        ImGui::BeginDisabled(forced || !ps2_gfxq_on);
+        if (ImGui::Combo("Graphics may run behind by", &idx, AHEAD, 2)) {
+            ps2_cfg.frames_ahead = idx + 1;
+            changed(0);
+        }
+        ImGui::EndDisabled();
+        help("How far the graphics thread may fall behind the game before the game waits. "
+             "No effect without a separate graphics thread. Applies immediately.");
+        if (forced) ImGui::TextColored(WARN, "  fixed by the launch file for this session");
+    }
+    timing_check("Separate graphics thread (needs a restart)", PS2_T_THREAD,
+                 &ps2_cfg.graphics_thread,
+                 "Usually on. Off means nothing runs ahead, which gave even pictures in hidden "
+                 "tests, but heavy scenes may run worse. Takes effect the next time you start.");
+    ImGui::TextDisabled("  running now: %s", ps2_gfxq_on ? "on" : "off");
+    if ((ps2_timing(PS2_T_THREAD) != 0) != (ps2_gfxq_on != 0))
+        ImGui::TextColored(WARN, "  restart the game to apply");
+    timing_check("Keep drawing from skipped pictures (risky)", PS2_T_KEEP, &ps2_cfg.keep_skipped,
+                 "Normally drawing for a skipped picture is thrown away. Keeping it was much "
+                 "slower under very heavy load in tests. Applies immediately.");
+    timing_check("Choose the shown picture in step with graphics", PS2_T_ORDERED,
+                 &ps2_cfg.ordered_display,
+                 "A draft correction. In the one mission tested the difference only occurred "
+                 "around the briefing, not in flight. Applies immediately.");
+    ImGui::Spacing();
+    if (ImGui::Button("Back to the usual timing")) {
+        ps2_cfg.graphics_wait = 0;
+        ps2_cfg.frames_ahead = 2;
+        ps2_cfg.graphics_thread = 1;
+        ps2_cfg.keep_skipped = 0;
+        ps2_cfg.ordered_display = 0;
+        changed(0);
+    }
+    help("Debanding is on the Post-processing tab.");
+}
+
+/* One switch of the texture-pack options.  Greyed out when a launch file or
+ * test has fixed it. */
+void texpack_check(const char *label, bool forced, bool now, int *value, const char *text) {
+    bool on = now;
+    ImGui::BeginDisabled(forced);
+    bool hit = ImGui::Checkbox(label, &on);
+    ImGui::EndDisabled();
+    help(text);
+    if (forced) ImGui::TextColored(WARN, "  fixed by the launch file for this session");
+    if (hit && !forced) { *value = on ? 1 : 0; changed(0); }
+}
+
+const char *bucket_text(const ps2_texpack_quality &q, char *out, size_t n) {
+    std::snprintf(out, n, "1x %u, 2x %u, 4x %u, other %u, uneven %u", q.hist[0], q.hist[1],
+                  q.hist[2], q.hist[3], q.hist[4]);
+    return out;
+}
+
+void tab_textures() {
+    ImGui::SeparatorText("Replacement textures");
+    {
+        ps2_texrep_status rep;
+        ps2_texrep_get_status(&rep);
+        bool on = ps2_cfg.texture_replacements != 0;
+        if (ImGui::Checkbox("Use replacement textures", &on)) {
+            ps2_cfg.texture_replacements = on;
+            changed(0);
+        }
+        help("Uses the packs in the texture_replacements folder: PNG files named the way "
+             "PCSX2 names texture packs, including larger (HD) ones, and ground tiles. "
+             "A change shows as the game reloads each texture.");
+        ImGui::Text("%u files, %u seen in game (%u larger)", rep.files, rep.matched,
+                    rep.larger);
+        if (rep.terrain_files)
+            ImGui::Text("%u ground tiles, %u seen in game", rep.terrain_files,
+                        rep.terrain_matched);
+        if (ImGui::SliderInt("HD texture memory", &ps2_cfg.texture_budget_mb, 0, 2048,
+                             "%d MB"))
+            changed(0);
+        help("The most graphics memory used for replacements larger than the original. "
+             "On this kind of graphics chip it comes out of the computer's own memory. "
+             "When full, textures not drawn for a few seconds make room; anything that "
+             "still does not fit is drawn with the original. 0 turns larger ones off.");
+        {
+            const char *sizes[] = { "Original size", "Up to 2x", "Up to 4x (full)" };
+            int sel = ps2_cfg.texture_max_scale >= 4 ? 2
+                      : ps2_cfg.texture_max_scale >= 2 ? 1 : 0;
+            if (ImGui::Combo("HD texture detail", &sel, sizes, 3)) {
+                ps2_cfg.texture_max_scale = sel == 2 ? 4 : sel == 1 ? 2 : 1;
+                changed(0);
+            }
+            help("Shrinks larger replacements as they load. 2x takes a quarter of the "
+                 "memory of 4x. Takes full effect after a restart.");
+        }
+        ps2_texhd_status hd;
+        ps2_texhd_get_status(&hd);
+        if (hd.assets)
+            ImGui::Text("HD: %u loaded, %.0f of %.0f MB, %u waiting, %u did not fit",
+                        hd.resident, hd.resident_mb, hd.budget_mb, hd.queued,
+                        hd.over_budget);
+    }
+
+
+    ImGui::SeparatorText("Packs");
+    ImGui::TextWrapped("Each folder in %s is a pack. The first in the list wins where two "
+                       "packs replace the same texture. Changes are saved to priority.txt "
+                       "there and apply at once: the game's own textures show until the new "
+                       "ones load.", ps2_texpack_dir());
+    static ps2_texpack_info packs[PS2_TEXPACK_MAX];
+    u32 n = ps2_texpack_list(packs, PS2_TEXPACK_MAX);
+    bool busy = ps2_texpack_busy() != 0;
+    if (!n) ImGui::TextDisabled("No packs found. Put each pack in its own folder there.");
+    for (u32 i = 0; i < n; i++) {
+        const ps2_texpack_info &p = packs[i];
+        char head[160], buf[160];
+        ImGui::PushID((int)i);
+        if (p.movable) {
+            bool on = p.enabled != 0;
+            ImGui::BeginDisabled(busy);
+            if (ImGui::Checkbox("##on", &on)) ps2_texpack_set_enabled(p.name, on);
+            ImGui::SameLine();
+            ImGui::BeginDisabled(i == 0);
+            if (ImGui::ArrowButton("##up", ImGuiDir_Up)) ps2_texpack_move(p.name, -1);
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(i + 1u >= n || !packs[i + 1u].movable);
+            if (ImGui::ArrowButton("##down", ImGuiDir_Down)) ps2_texpack_move(p.name, 1);
+            ImGui::EndDisabled();
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+        }
+        std::snprintf(head, sizeof head, "%s%s###pack", p.name[0] ? p.name : "(loose files)",
+                      p.enabled ? "" : "  (off)");
+        bool open = ImGui::TreeNodeEx(head, ImGuiTreeNodeFlags_SpanAvailWidth);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s | %u files | used %u", p.scheme, p.files, p.matched);
+        if (open) {
+            if (p.has_meta && (p.title[0] || p.author[0] || p.version[0]))
+                ImGui::Text("%s%s%s%s%s", p.title[0] ? p.title : p.name,
+                            p.version[0] ? " " : "", p.version,
+                            p.author[0] ? " by " : "", p.author);
+            if (p.source[0]) ImGui::TextWrapped("Source: %s", p.source);
+            if (p.licence[0]) ImGui::TextWrapped("Licence: %s", p.licence);
+            if (p.notes[0]) ImGui::TextWrapped("Notes: %s", p.notes);
+            if (p.meta_problems)
+                ImGui::TextColored(WARN, "pack.toml: %u lines not understood", p.meta_problems);
+            ImGui::Text("%u PNG, %u JPG, %u other files (%.0f MB)", p.png, p.jpg, p.other,
+                        (double)p.bytes / 1048576.0);
+            ImGui::Text("%u PCSX2 names (%u regions, %u same size), %u ground tiles, "
+                        "%u unknown names", p.pcsx2, p.region, p.overrides, p.terrain,
+                        p.invalid);
+            ImGui::Text("In use: %u files win their name; %u used this session, %u not yet",
+                        p.in_use, p.matched_now, p.in_use - p.matched_now);
+            if (p.pcsx2)
+                ImGui::Text("File sizes: %s", bucket_text(p.files_q, buf, sizeof buf));
+            if (p.matched)
+                ImGui::Text("Used sizes: %s", bucket_text(p.matched_q, buf, sizeof buf));
+            const ps2_texpack_quality &q = p.matched ? p.matched_q : p.files_q;
+            if (q.aspect || q.shrunk || q.smaller || q.unreadable)
+                ImGui::TextColored(WARN, "%u stretched, %u shrunk to the HD detail limit, %u "
+                                   "smaller than the original (not used), %u unreadable",
+                                   q.aspect, q.shrunk, q.smaller, q.unreadable);
+            ImGui::Text("Alpha: %s by default; each file is checked as it loads",
+                        p.full_alpha ? "full 0..255" : "PS2 (128 = opaque)");
+            if (p.alpha_suspect || p.alpha_differs)
+                ImGui::TextColored(WARN, "%u files' alpha differs from the stated convention, "
+                                   "%u look unlike the original's (of %u larger files loaded)",
+                                   p.alpha_suspect, p.alpha_differs, p.decoded);
+            if (p.added || p.removed || p.changed)
+                ImGui::Text("At the last rescan: %u added, %u removed, %u changed", p.added,
+                            p.removed, p.changed);
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+    ImGui::BeginDisabled(busy);
+    if (ImGui::Button("Rescan packs")) ps2_texpack_rescan();
+    ImGui::EndDisabled();
+    help("Reads the folder again: added, removed and changed files are found, and textures "
+         "from changed files are loaded again. Also needed after editing pack.toml.");
+    ImGui::SameLine();
+    {
+        char text[160];
+        ps2_texpack_last_scan(text, sizeof text);
+        ImGui::TextDisabled("%s", busy ? "reading..." : text);
+    }
+    texpack_check("Look for changed packs every few seconds", ps2_texpack_autoscan_forced() != 0,
+                  ps2_texpack_autoscan() != 0, &ps2_cfg.texture_pack_autoscan,
+                  "Reads the folder list in the background every 5 seconds and applies what "
+                  "changed. Costs a little disk and processor time; off by default.");
+    ImGui::SeparatorText("For pack makers");
+    texpack_check("Record the textures the game uses", ps2_texpack_record_forced() != 0,
+                  ps2_texpack_record() != 0, &ps2_cfg.record_seen_textures,
+                  "Writes every replacement name the game asks for to "
+                  "_index/" PS2_GAME_ID "_seen.csv in the packs folder, adding to what earlier "
+                  "sessions found. A checker can then tell which files of a pack the game can "
+                  "use. Costs some processor time while on.");
+}
+
+/* One trial option.  Greyed out when a launch file or test has fixed it. */
+void trial_check(const char *label, int which, int *value, const char *text) {
+    bool forced = ps2_trial_forced(which) != 0;
+    bool on = ps2_trial(which) != 0;
+    ImGui::BeginDisabled(forced);
+    bool hit = ImGui::Checkbox(label, &on);
+    ImGui::EndDisabled();
+    help(text);
+    if (forced) ImGui::TextColored(WARN, "  fixed by the launch file for this session");
+    if (hit && !forced) { *value = on ? 1 : 0; changed(0); }
+}
+
+void tab_trial() {
+    ImGui::SeparatorText("Speed (trial)");
+    ImGui::TextWrapped("Newer changes, all off to begin with. They can be switched while "
+                       "playing; each change is written to the log with the time.");
+    trial_check("Smaller transparency copies", PS2_X_DATE, &ps2_cfg.small_date_copies,
+                "Some see-through effects copy the picture many times a frame. This copies only "
+                "the area each one needs, which saves graphics chip time. It is meant to look "
+                "the same: sampled frames matched exactly on one mission and one graphics chip "
+                "at 3x, though a later effect could in theory read a slightly newer copy than "
+                "before. Smoother play is not proven.");
+    trial_check("Skip repeated texture conversion", PS2_X_TEXSKIP, &ps2_cfg.skip_tex_decode,
+                "Textures are often converted again when nothing in them has changed. This "
+                "notices that and reuses the last result, which saves a little processor time; "
+                "do not expect a higher frame rate. A check mode found no differences on the "
+                "routes tested. Other missions are untested; a mistake would show as an "
+                "out-of-date texture.");
+#if PS2_GAME_ACZERO
+    ImGui::SeparatorText("Picture (trial)");
+    trial_check("Fix black edges around trees (ambient occlusion)", PS2_X_AOHALO,
+                &ps2_cfg.ao_halo_fix,
+                "Removes most of the dark rings beside trees and similar objects. It also "
+                "removes some shading you may want, for example where things meet the hangar "
+                "floor, and makes shaded creases narrower. May cost a little graphics time. "
+                "Judged by eye in one mission only.");
+    if (ps2_cfg.ao == 0)
+        ImGui::TextDisabled("  does nothing while ambient occlusion is off (Post-processing tab)");
+    ImGui::SeparatorText("Game (trial)");
+    bool jet_ok = ps2_jetfix_available() != 0;
+    ImGui::BeginDisabled(!jet_ok);
+    trial_check("Fix jet jumping in replays (experimental)", PS2_X_JETFIX,
+                &ps2_cfg.jet_replay_fix,
+                "In a replay a jet can suddenly snap to a wrong heading for a few frames. In "
+                "the one replay tested this stops it, by letting two of the game's rotation "
+                "calculations round numbers more as the PS2 does. Other replays and missions "
+                "are untested, and other causes of jumping are not covered. The game also uses "
+                "these calculations outside replays, where their results change very "
+                "slightly.");
+    ImGui::EndDisabled();
+    if (!jet_ok)
+        ImGui::TextDisabled("  not available in this build");
+#endif
+}
+
 void draw_menu() {
     ImGuiIO &io = ImGui::GetIO();
     float s = g_dpi * ps2_cfg.ui_scale;
@@ -824,18 +1192,20 @@ void draw_menu() {
     ImGui::SetNextWindowSize(size, ImGuiCond_Appearing);
     ImGui::SetNextWindowPos(io.DisplaySize * 0.5f, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     bool open = true;
-    if (ImGui::Begin("Ace Combat 5 - Settings###ps2settings", &open, ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin(PS2_GAME_NAME " - Settings###ps2settings", &open, ImGuiWindowFlags_NoCollapse)) {
         float footer = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 2.0f;
         if (ImGui::BeginTabBar("tabs")) {
             static const char *const TABS[] = {
                 "Quick", "Display", "Rendering", "Post-processing",
-                "Keyboard", "Controller", "Analog & dead zones",
+                "Keyboard", "Controller", "Analog & dead zones", "Timing", "Trial",
+                "Textures",
             };
             static void (*const PAGES[])() = {
                 tab_quick, tab_display, tab_rendering, tab_post,
-                tab_keyboard, tab_controller, tab_analog,
+                tab_keyboard, tab_controller, tab_analog, tab_timing, tab_trial,
+                tab_textures,
             };
-            for (int i = 0; i < 7; i++) {
+            for (int i = 0; i < 10; i++) {
                 ImGuiTabItemFlags f = g_want_tab == i ? ImGuiTabItemFlags_SetSelected : 0;
                 if (ImGui::BeginTabItem(TABS[i], nullptr, f)) {
                     if (ImGui::BeginChild("page", ImVec2(0.0f, -footer))) PAGES[i]();
@@ -903,7 +1273,7 @@ int ps2_ui_init(const ps2_ui_init_info *info) {
     }
     g_init = true;
     ps2_log("ui: Dear ImGui %s ready -- F4 opens the settings menu", IMGUI_VERSION);
-    if (const char *e = getenv("PS2_UI_OPEN")) {
+    if (const char *e = PS2_DEVENV("PS2_UI_OPEN")) {
         ps2_ui_set_visible(1);
         g_want_tab = atoi(e);
     }
@@ -947,6 +1317,17 @@ int ps2_ui_event(const SDL_Event *e) {
         return 1;
     }
     if (g_cap != CAP_NONE && capture_event(e)) return 1;
+    /* Both sticks clicked together do what F4 does. */
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN
+        && (e->gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK
+            || e->gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
+        SDL_Gamepad *pad = SDL_GetGamepadFromID(e->gbutton.which);
+        if (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_STICK)
+            && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
+            ps2_ui_set_visible(!g_visible);
+            return 1;
+        }
+    }
     if (!g_visible) {
         if (e->type == SDL_EVENT_GAMEPAD_ADDED || e->type == SDL_EVENT_GAMEPAD_REMOVED)
             ImGui_ImplSDL3_ProcessEvent(e);

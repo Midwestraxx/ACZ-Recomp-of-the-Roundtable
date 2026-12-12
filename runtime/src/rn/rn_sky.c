@@ -21,9 +21,9 @@ static struct {
 static struct { u64 domes, hazes, native, fallback, claimed, layers; } st_sky;
 
 void rn_sky_init(void) {
-    const char *e = getenv("PS2_RN_SKY");
+    const char *e = PS2_DEVENV("PS2_RN_SKY");
     rn_sky_on = !(e && *e == '0');
-    if (rn_sky_on) ps2_log("rn: native sky on (PS2_RN_SKY=0 turns it off)");
+    if (rn_sky_on) ps2_log("rn: native sky on");
 }
 
 void rn_sky_intent(const u8 *rec, u32 len) {

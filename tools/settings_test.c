@@ -1,5 +1,6 @@
 #include "ps2_runtime.h"
 #include "ps2_settings.h"
+#include "ps2_game.h"
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdarg.h>
@@ -85,10 +86,17 @@ int main(void) {
 
     ps2_settings_defaults(&ps2_cfg);
     CHECK(ps2_cfg.preset == PS2_PRESET_LOW, "defaults are not Low");
+    CHECK(ps2_cfg.graphics_wait == 0 && ps2_cfg.frames_ahead == 2 && ps2_cfg.graphics_thread == 1
+          && ps2_cfg.keep_skipped == 0 && ps2_cfg.ordered_display == 0,
+          "timing defaults are not the usual behaviour");
+    CHECK(ps2_cfg.small_date_copies == 0 && ps2_cfg.skip_tex_decode == 0 && ps2_cfg.ao_halo_fix == 0
+          && ps2_cfg.jet_replay_fix == 0,
+          "trial options are not off by default");
     CHECK(ps2_settings_preset_matches(&ps2_cfg) == PS2_PRESET_LOW, "defaults do not match Low");
     CHECK(ps2_cfg.anisotropy == 0 && ps2_cfg.deinterlace == 1
-          && ps2_cfg.fxaa == 0 && ps2_cfg.sharpen == 0.0f && ps2_cfg.scale_filter == PS2_SCALE_BILINEAR
-          && ps2_cfg.aspect == PS2_ASPECT_STRETCH && ps2_cfg.present_mode == PS2_PRESENT_MAILBOX
+          && ps2_cfg.fxaa == 0 && ps2_cfg.deband == 0 && ps2_cfg.sharpen == 0.0f && ps2_cfg.scale_filter == PS2_SCALE_BILINEAR
+          && ps2_cfg.aspect == (PS2_GAME_ACZERO ? PS2_ASPECT_AUTO : PS2_ASPECT_STRETCH)
+          && ps2_cfg.game_169 == (PS2_GAME_ACZERO ? 1 : 0) && ps2_cfg.present_mode == PS2_PRESENT_MAILBOX
           && ps2_cfg.window_w == 1280 && ps2_cfg.window_h == 896 && ps2_cfg.widescreen == 0
           && ps2_cfg.internal_res == 1,
           "defaults differ from the pre-menu renderer");
@@ -127,10 +135,10 @@ int main(void) {
     {
         ps2_settings a;
         ps2_settings_defaults(&a);
-        a.anisotropy = 8; a.fxaa = 1; a.sharpen = 0.3f; a.scale_filter = PS2_SCALE_SHARP;
+        a.anisotropy = 8; a.fxaa = 1; a.sharpen = 0.3f; a.deband = 2; a.graphics_wait = 1; a.frames_ahead = 1; a.graphics_thread = 0; a.keep_skipped = 1; a.ordered_display = 1; a.small_date_copies = 1; a.skip_tex_decode = 1; a.ao_halo_fix = 1; a.jet_replay_fix = 1; a.scale_filter = PS2_SCALE_SHARP;
         a.brightness = -0.12f; a.gamma = 1.3f; a.window_mode = PS2_WIN_EXCLUSIVE;
         a.fullscreen_type = PS2_WIN_EXCLUSIVE; a.fs_w = 1920; a.fs_h = 1080; a.fs_hz = 143.98f;
-        a.aspect = PS2_ASPECT_CUSTOM; a.aspect_custom = 2.1f; a.widescreen = 1; a.integer_scale = 1;
+        a.aspect = PS2_ASPECT_CUSTOM; a.aspect_custom = 2.1f; a.widescreen = 1; a.integer_scale = 1; a.game_169 = 1; a.game_169_declined = 1;
         a.present_mode = PS2_PRESENT_IMMEDIATE; a.fps_limit = 90; a.show_fps = 1; a.ui_scale = 1.25f;
         a.key[PS2_ACT_CROSS][1] = SDL_SCANCODE_SPACE;
         a.pad[PS2_ACT_R2][1] = PS2_PADBIND_BUTTON(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
@@ -143,12 +151,13 @@ int main(void) {
         memset(&ps2_cfg, 0, sizeof ps2_cfg);
         ps2_settings_load();
         ps2_settings *b = &ps2_cfg;
-        CHECK(b->preset == a.preset && b->anisotropy == 8 && b->fxaa == 1 && feq(b->sharpen, 0.3f)
+        CHECK(b->preset == a.preset && b->anisotropy == 8 && b->fxaa == 1 && b->deband == 2 && b->graphics_wait == 1 && b->frames_ahead == 1 && b->graphics_thread == 0 && b->keep_skipped == 1 && b->ordered_display == 1 && b->small_date_copies == 1 && b->skip_tex_decode == 1 && b->ao_halo_fix == 1 && b->jet_replay_fix == 1 && feq(b->sharpen, 0.3f)
               && b->scale_filter == PS2_SCALE_SHARP && feq(b->brightness, -0.12f) && feq(b->gamma, 1.3f),
               "graphics fields did not round-trip");
         CHECK(b->window_mode == PS2_WIN_EXCLUSIVE && b->fullscreen_type == PS2_WIN_EXCLUSIVE && b->fs_w == 1920
               && b->fs_h == 1080 && feq(b->fs_hz, 143.98f) && b->aspect == PS2_ASPECT_CUSTOM
-              && feq(b->aspect_custom, 2.1f) && b->widescreen == 1 && b->integer_scale == 1
+              && feq(b->aspect_custom, 2.1f) && b->widescreen == PS2_GAME_AC5 && b->game_169 == 1 && b->game_169_declined == 1
+              && b->integer_scale == 1
               && b->present_mode == PS2_PRESENT_IMMEDIATE && b->fps_limit == 90 && b->show_fps == 1
               && feq(b->ui_scale, 1.25f), "display fields did not round-trip");
         CHECK(b->internal_res == 0, "internal resolution did not round-trip (%d)", b->internal_res);
@@ -275,7 +284,7 @@ int main(void) {
         CHECK(ps2_pad_button(0.5f, 0.4f) == 0 && ps2_pad_button(0.5f, 0.5f) == 1, "button dead zone");
     }
 
-    {
+    if (PS2_GAME_AC5) {
         ps2_w32(0x00440828u, 0x11112222u);
         ps2_w32(0x0044082Cu, 0x33334444u);
         ps2_cfg.widescreen = 1;
@@ -288,6 +297,62 @@ int main(void) {
         ps2_cfg.widescreen = 1;
         ps2_settings_apply_game_patches();
         CHECK(ps2_r32(0x00440828u) == 0x12345678u, "patch overwrote an unexpected value");
+    }
+
+    {
+        ps2_settings d;
+        ps2_settings_defaults(&d);
+        CHECK(d.record_seen_textures == 0 && d.texture_pack_autoscan == 0,
+              "texture pack options are not off by default");
+        ps2_settings_defaults(&ps2_cfg);
+        ps2_cfg.record_seen_textures = 1;
+        ps2_cfg.texture_pack_autoscan = 1;
+        ps2_settings_save();
+        ps2_settings_defaults(&ps2_cfg);
+        ps2_settings_load();
+        CHECK(ps2_cfg.record_seen_textures == 1 && ps2_cfg.texture_pack_autoscan == 1,
+              "texture pack options did not survive a save and load");
+        FILE *f = fopen(ps2_settings_path(), "w");
+        fprintf(f, "[graphics]\nrecord_seen_textures = 7\ntexture_pack_autoscan = -2\n");
+        fclose(f);
+        ps2_settings_load();
+        CHECK(ps2_cfg.record_seen_textures == 1 && ps2_cfg.texture_pack_autoscan == 0,
+              "texture pack options were not clamped (%d, %d)", ps2_cfg.record_seen_textures,
+              ps2_cfg.texture_pack_autoscan);
+    }
+    if (PS2_GAME_ACZERO) {
+        const u32 obj = 0x003B3814u, opt = 0x003B3834u, mark = 0x003FFBE0u, byte = 0x003FFBC4u;
+        ps2_cfg.game_169 = 0;
+        ps2_cfg.game_169_declined = 0;
+        ps2_w32(obj, 0x003E0000u);
+        ps2_w32(opt, 0u);
+        ps2_w32(mark, 0x003E46E8u);
+        ps2_zero_aspect_field();
+        CHECK(ps2_r32(opt) == 0 && ps2_r8(byte) == 0 && !ps2_zero_game_wide(), "off wrote the option");
+        ps2_cfg.game_169 = 1;
+        ps2_w32(obj, 0u);
+        ps2_zero_aspect_field();
+        CHECK(ps2_r32(opt) == 0, "wrote before the game built its options");
+        ps2_w32(obj, 0x003E0000u);
+        ps2_w32(opt, 7u);
+        ps2_zero_aspect_field();
+        CHECK(ps2_r32(opt) == 7, "overwrote an unexpected value");
+        ps2_w32(opt, 0u);
+        ps2_zero_aspect_field();
+        CHECK(ps2_r32(opt) == 1 && ps2_r8(byte) == 1 && ps2_zero_game_wide(), "not set to 16:9");
+        ps2_zero_aspect_menu_pick(1u);
+        CHECK(!ps2_cfg.game_169_declined, "an unchanged value counted as a pick");
+        ps2_zero_aspect_menu_pick(0u);       /* before the game stores it */
+        CHECK(ps2_cfg.game_169_declined, "a pick of 4:3 was not remembered");
+        ps2_w32(opt, 0u);
+        ps2_zero_aspect_field();
+        CHECK(ps2_r32(opt) == 0 && !ps2_zero_game_wide(), "overrode the pick of 4:3");
+        ps2_zero_aspect_menu_pick(1u);
+        CHECK(!ps2_cfg.game_169_declined, "picking 16:9 did not clear it");
+        ps2_w32(mark, 0u);
+        ps2_w8(byte, 0u);
+        ps2_zero_aspect_field();
+        CHECK(ps2_r32(opt) == 1 && ps2_r8(byte) == 0, "wrote the byte of an unbuilt object");
     }
 
     printf("settings test: %s\n", fails ? "FAILED" : "all checks passed");

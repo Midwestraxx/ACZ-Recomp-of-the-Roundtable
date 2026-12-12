@@ -103,7 +103,7 @@ void ps2_spu2_write(u32 dst, u32 iop_src, u32 size) {
     if (size > PS2_IOP_RAM_SIZE - off) size = PS2_IOP_RAM_SIZE - off;
     memcpy(ps2_spu2_ram + dst, ps2_iop_ram + off, size);
     spu2_deposited += size;
-    if (getenv("PS2_SPU2_TRACE")) {
+    if (PS2_DEVENV("PS2_SPU2_TRACE")) {
         static unsigned n;
         if (n < 64)
             ps2_log("spu2: xfer %2u  dst=%06X  size=%6u  (end %06X)",

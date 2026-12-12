@@ -10,6 +10,10 @@
 extern "C" {
 #endif
 
+/* COP0 Status at start: CU0-CU2, and IE set as on hardware while a game runs.
+ * Sony libkernel 3.0's StartThread refuses to start a thread when IE is clear. */
+#define PS2_COP0_STATUS_BOOT 0x70000001u
+
 typedef uint8_t  u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
@@ -36,7 +40,17 @@ typedef int64_t  s64;
 #  define PS2_NOIPA
 #endif
 
-#if defined(__GNUC__)
+/* Developer switches.  A normal build treats them as unset
+ * and does not even contain their names. */
+#if PS2_DIAG
+#  define PS2_DEVENV(name) getenv(name)
+#else
+#  define PS2_DEVENV(name) ((char *)0)
+#endif
+
+#if !PS2_DIAG
+#  define PS2_ENV(name) 0
+#elif defined(__GNUC__)
 #  define PS2_ENV(name) __extension__ ({                                       \
        static int ps2_env_cache_ = -1;                                         \
        if (ps2_env_cache_ < 0) ps2_env_cache_ = getenv(name) != NULL;          \

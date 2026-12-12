@@ -15,7 +15,7 @@ static struct {
 static struct { u64 tris, native, fallback, claimed; } st_tri;
 
 void rn_tri3d_init(void) {
-    const char *e = getenv("PS2_RN_TRI3D");
+    const char *e = PS2_DEVENV("PS2_RN_TRI3D");
     rn_tri3d_on = !(e && *e == '0');
 }
 

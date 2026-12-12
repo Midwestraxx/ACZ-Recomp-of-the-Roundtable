@@ -73,27 +73,48 @@ typedef struct {
 /* The game's VU1 programs, recognised by comparing the game's own copy at
    these addresses with VU1 micro memory (rn_census names them).  This build
    has no native replacement for any of them: every program runs on the VU1
-   emulator.  Order matters (slot numbers). */
+   emulator.  Order matters (slot numbers).  Names carry the AC5 address as an
+   identifier in both builds.  A start of 0 means the game has no copy of that program: AC
+   Zero's skinned-model program differs, so it always runs on VU1. */
 static vp_prog progs[] = {
-    { "model 39DB10", 0x0039DB10u, 0x0039FEA0u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "part 3A0080", 0x003A0080u, 0x003A1100u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "shadow 3A1110", 0x003A1110u, 0x003A1D30u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "skinned 3A1D40", 0x003A1D40u, 0x003A40B0u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "aircraft 3A40C0", 0x003A40C0u, 0x003A6600u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "3A6610", 0x003A6610u, 0x003A91B0u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "flat 3A9350", 0x003A9350u, 0x003AA3B0u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "3AA410", 0x003AA410u, 0x003ACE40u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "3ACFE0", 0x003ACFE0u, 0x003AE100u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "3AE110", 0x003AE110u, 0x003B0D50u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "terrain 3B4080", 0x003B4080u, 0x003B7830u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "detail 3BABD0", 0x003BABD0u, 0x003BC220u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "3BC600", 0x003BC600u, 0x003BD980u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "loadmap 3BE3E0", 0x003BE3E0u, 0x003BEF00u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "lit 3BEF10", 0x003BEF10u, 0x003C0650u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "fx1 3C06F0", 0x003C06F0u, 0x003C2230u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "rain 3C2240", 0x003C2240u, 0x003C3D70u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "fx2 3C3D80", 0x003C3D80u, 0x003C5210u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
-    { "trees 3C5220", 0x003C5220u, 0x003C6ED0u, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "model 39DB10", VP_ADDR(0x0039DB10u, 0x0038C5B0u),
+      VP_ADDR(0x0039FEA0u, 0x0038E940u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "part 3A0080", VP_ADDR(0x003A0080u, 0x0038ED00u),
+      VP_ADDR(0x003A1100u, 0x0038FD80u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "shadow 3A1110", VP_ADDR(0x003A1110u, 0x003933A0u),
+      VP_ADDR(0x003A1D30u, 0x00393FC0u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "skinned 3A1D40", VP_ADDR(0x003A1D40u, 0x00000000u),
+      VP_ADDR(0x003A40B0u, 0x00000000u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "aircraft 3A40C0", VP_ADDR(0x003A40C0u, 0x00390E50u),
+      VP_ADDR(0x003A6600u, 0x00393390u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "3A6610", VP_ADDR(0x003A6610u, 0x0039BFC0u),
+      VP_ADDR(0x003A91B0u, 0x0039EB60u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "flat 3A9350", VP_ADDR(0x003A9350u, 0x0038FD90u),
+      VP_ADDR(0x003AA3B0u, 0x00390DF0u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "3AA410", VP_ADDR(0x003AA410u, 0x00397D50u),
+      VP_ADDR(0x003ACE40u, 0x0039A780u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "3ACFE0", VP_ADDR(0x003ACFE0u, 0x00393FD0u),
+      VP_ADDR(0x003AE100u, 0x003950F0u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "3AE110", VP_ADDR(0x003AE110u, 0x00395100u),
+      VP_ADDR(0x003B0D50u, 0x00397D40u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "terrain 3B4080", VP_ADDR(0x003B4080u, 0x0039ED00u),
+      VP_ADDR(0x003B7830u, 0x003A24B0u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "detail 3BABD0", VP_ADDR(0x003BABD0u, 0x0039A920u),
+      VP_ADDR(0x003BC220u, 0x0039BF70u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "3BC600", VP_ADDR(0x003BC600u, 0x003A24C0u),
+      VP_ADDR(0x003BD980u, 0x003A3840u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "loadmap 3BE3E0", VP_ADDR(0x003BE3E0u, 0x003AA040u),
+      VP_ADDR(0x003BEF00u, 0x003AAB60u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "lit 3BEF10", VP_ADDR(0x003BEF10u, 0x003AAB70u),
+      VP_ADDR(0x003C0650u, 0x003AC2B0u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "fx1 3C06F0", VP_ADDR(0x003C06F0u, 0x003A5510u),
+      VP_ADDR(0x003C2230u, 0x003A7050u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "rain 3C2240", VP_ADDR(0x003C2240u, 0x003A7060u),
+      VP_ADDR(0x003C3D70u, 0x003A8B90u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "fx2 3C3D80", VP_ADDR(0x003C3D80u, 0x003A8BA0u),
+      VP_ADDR(0x003C5210u, 0x003AA030u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
+    { "trees 3C5220", VP_ADDR(0x003C5220u, 0x003A3850u),
+      VP_ADDR(0x003C6ED0u, 0x003A5500u), NULL, NULL, NULL, 0, 0, 0, 0, 0, 0 },
 };
 static u64 unrecognised_runs;
 #define N_PROGS (sizeof progs / sizeof progs[0])
@@ -108,7 +129,7 @@ const char *rn_vp_prog_name(int slot) {
 static void parse_prog(vp_prog *p) {
     u32 pos, n = 0, cap = 4096;
     p->parsed = 1;
-    if (!ps2_ram) return;
+    if (!ps2_ram || !p->start) return;
     p->pcs = (u16 *)malloc(cap * sizeof *p->pcs);
     p->words = (u32 *)malloc(cap * 2 * sizeof *p->words);
     if (!p->pcs || !p->words) return;
@@ -348,7 +369,7 @@ int rn_vp_run(ps2_vu *vu, u32 start) {
 int rn_vp_upload(ps2_vu *vu, u32 start) {
     for (u32 i = 0; i < N_PROGS; i++) {
         vp_prog *p = &progs[i];
-        if (p->start != start) continue;
+        if (!start || p->start != start) continue;
         if (!p->parsed) parse_prog(p);
         if (!p->n) return -1;
         for (u32 k = 0; k < p->n; k++) {

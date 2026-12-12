@@ -1,5 +1,6 @@
 #include "ps2_hook.h"
 #include "rn_int.h"
+#include "ps2_game.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -179,8 +180,8 @@ static int tap_flare(ps2_ctx *ctx, void *u) {
 }
 
 void rn_fixes_init(void) {
-    const char *e = getenv("PS2_FIX_FLARE");
-    if (e && *e == '0') return;
+    const char *e = PS2_DEVENV("PS2_FIX_FLARE");
+    if (!PS2_GAME_AC5 || (e && *e == '0')) return;
     if (ps2_code_hash(F_SUN_FLARE, 2u) != sun_flare_hash) {
         ps2_log("rn-fix: the sun flare %08X does not match; not fixed", F_SUN_FLARE);
         return;

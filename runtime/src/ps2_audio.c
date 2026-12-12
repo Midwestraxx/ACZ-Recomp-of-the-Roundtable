@@ -19,7 +19,7 @@ static FILE *wav_fp;
 static u32 wav_bytes;
 
 static void wav_open(void) {
-    const char *path = getenv("PS2_AUDIO_WAV");
+    const char *path = PS2_DEVENV("PS2_AUDIO_WAV");
     u8 hdr[44];
     if (!path) return;
     wav_fp = fopen(path, "wb");

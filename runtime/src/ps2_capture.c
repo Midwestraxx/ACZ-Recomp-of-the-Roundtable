@@ -571,9 +571,13 @@ void ps2_cap_toggle(void) {
 }
 
 static int cap_env_int(const char *name, int dflt) {
+#if PS2_DIAG
     const char *e = getenv(name);
     if (!e || !*e) return dflt;
     return (int)strtol(e, NULL, 0);
+#else
+    (void)name; return dflt;
+#endif
 }
 
 static void cap_write_ram(void) {

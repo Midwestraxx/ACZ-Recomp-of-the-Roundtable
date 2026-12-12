@@ -1,6 +1,7 @@
 #include "ps2_nustream.h"
 #include "ps2_hle.h"
 #include "ps2_vfs.h"
+#include "ps2_game.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,8 +127,13 @@ int ps2_nustream_selftest(void) {
 
 int ps2_nustream_file_selftest(const char *disc) {
     const u32 offsets[] = {0, 0x19800, 0x41800, 0x1a295800, 0xb2000};
+    /* The offsets and the headers read at them are AC5's RADIOEE.PAC. */
+    if (!PS2_GAME_AC5) {
+        ps2_log("nustream file test: skipped, it needs the AC5 disc");
+        return 0;
+    }
     if (ps2_vfs_open(disc)) return 1;
-    const char *name = "cd:\\BIN\\RADIOEE.PAC";
+    const char *name = PS2_GAME_RADIO_ARCHIVE;
     const ps2_disc_file *f = ps2_vfs_find(name);
     int fail = 0;
     for (u32 i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {

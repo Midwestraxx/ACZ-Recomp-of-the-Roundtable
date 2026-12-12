@@ -167,7 +167,7 @@ void rn_gs_tag(u32 kind, u32 a, u32 b) {
     if (!rn_census_on) {
         static int asked;
         if (!asked) {
-            const char *e = getenv("PS2_RN_CENSUS");
+            const char *e = PS2_DEVENV("PS2_RN_CENSUS");
             asked = 1;
             if (!e || *e != '0') rn_census_on = 1;
         }
@@ -233,11 +233,11 @@ void rn_census_prim_slow(const struct ps2_vk_state *st, int kind,
         static u32 site, cbp, em_id;
         static u64 every = 600;
         if (!init) {
-            const char *s = getenv("PS2_RN_TRACE_SITE");
-            const char *ei = getenv("PS2_RN_TRACE_EMITTER");
+            const char *s = PS2_DEVENV("PS2_RN_TRACE_SITE");
+            const char *ei = PS2_DEVENV("PS2_RN_TRACE_EMITTER");
             em_id = ei ? (u32)strtoul(ei, NULL, 0) : 0u;
-            const char *n = getenv("PS2_RN_TRACE_EVERY");
-            const char *c = getenv("PS2_RN_TRACE_CBP");
+            const char *n = PS2_DEVENV("PS2_RN_TRACE_EVERY");
+            const char *c = PS2_DEVENV("PS2_RN_TRACE_CBP");
             init = 1;
             site = s ? (u32)strtoul(s, NULL, 16) : 0u;
             cbp = c ? (u32)strtoul(c, NULL, 0) : 0u;
@@ -287,7 +287,7 @@ void rn_census_prim_slow(const struct ps2_vk_state *st, int kind,
         static int init, on;
         static u8 seen[RN_EMIT_MAX];
         if (!init) {
-            const char *s = getenv("PS2_RN_TRACE_TEXRT");
+            const char *s = PS2_DEVENV("PS2_RN_TRACE_TEXRT");
             init = 1;
             on = s && *s && *s != '0';
         }
@@ -435,7 +435,7 @@ static void print_table(u32 scene_filter, unsigned top) {
                 rts);
     }
     if (n > top)
-        ps2_log("   ... %u more rows (PS2_RENDER_MAP=<file> writes them all)",
+        ps2_log("   ... %u more rows",
                 n - top);
     free(order);
 }
@@ -476,7 +476,7 @@ void rn_census_report(const char *why) {
 }
 
 void rn_report(void) {
-    const char *path = getenv("PS2_RENDER_MAP");
+    const char *path = PS2_DEVENV("PS2_RENDER_MAP");
     rn_sun_report();
     rn_sky_report();
     rn_tri3d_report();

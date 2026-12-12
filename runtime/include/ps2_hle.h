@@ -114,4 +114,7 @@ void ps2_state_dump_numbered(const char *note);
 }
 #endif
 
+/* Run an RPC end function from the next field's interrupt.  0 if it cannot. */
+int ps2_kernel_defer_rpc_end(u32 fn, u32 arg, u32 gp);
+
 #endif

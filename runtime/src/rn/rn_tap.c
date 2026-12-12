@@ -3,6 +3,7 @@
 #include "ps2_gfxq.h"
 #include "ps2_capture.h"
 #include "rn_int.h"
+#include "ps2_game.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -370,10 +371,15 @@ void rn_dma_attrib_slow(int ch, u32 tadr) {
 }
 
 void rn_init(void) {
-    const char *e = getenv("PS2_RN_TAPS");
+    const char *e = PS2_DEVENV("PS2_RN_TAPS");
     int bad = 0;
     if (e && *e == '0') {
         ps2_log("rn: render taps off (PS2_RN_TAPS=0)");
+        return;
+    }
+    if (!PS2_GAME_AC5) {
+        ps2_log("rn: render taps are AC5-only; " PS2_GAME_NAME " uses the "
+                "emulated GS path");
         return;
     }
     {
@@ -422,7 +428,7 @@ void rn_init(void) {
         }
     rn_taps_on = 1;
     rn_census_on = 1;
-    {   const char *c = getenv("PS2_RN_CENSUS");
+    {   const char *c = PS2_DEVENV("PS2_RN_CENSUS");
         if (c && *c == '0') rn_census_on = 0; }
     ps2_log("rn: render taps attached (packet buffer, ordering table, 2D helpers, "
             "draw_Flush); provenance %s", rn_census_on ? "and census on"

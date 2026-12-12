@@ -1,0 +1,86 @@
+ps2recomp: Ace Combat Zero
+=========================
+
+This project is a derivative of, and is built on the work of:
+
+  ps2recomp: Ace Combat 5 (static recompilation of Ace Combat 5 for Windows)
+  Original developer: sal063 (GitHub: https://github.com/sal063)
+  Project:            https://github.com/sal063/Ace-Combat-5-Static-recompilation
+  Licence:            Apache License 2.0
+
+The recompiler (tools/ps2recomp, tools/vurecomp), the runtime that stands in for
+the PS2 (GS on Vulkan, VU, SPU2, IPU, IOP, memory cards, pads), the native
+renderer, the settings menu, the mod layer, the archive tools (tools/modkit),
+the build system and the AC5 configuration tables are the original developer's
+work, taken from their repository as of its commit 625ac19 ("Performence
+overhaul"). The first commit here is that code. The additions made for
+Ace Combat Zero are listed in docs/RELEASE_NOTES.md. This project is not
+affiliated with or endorsed by the original developer.
+
+The original project's LICENSE (Apache-2.0) is kept in this repository as
+LICENSE and applies to this project's code too.
+
+Trademarks and game content
+---------------------------
+Ace Combat is a trademark of Bandai Namco Entertainment. This project is not
+affiliated with or endorsed by them. It contains no game code, game data,
+textures or screenshots; users supply their own disc. The recompiled program,
+VU1 microcode, archive name lists and anything else taken from the game are
+made on the user's machine from the user's disc and are never committed. The
+source refers to the game only by addresses of its functions and data; where a
+hook must confirm what code sits at an address, it compares a hash of that
+code, not a copy of it.
+
+Third-party components in this repository
+-----------------------------------------
+- Dear ImGui 1.92.9b (third_party/imgui): MIT licence, see
+  third_party/imgui/LICENSE.txt.
+- Lua 5.4.9 (third_party/lua): MIT licence, see third_party/lua/LICENSE.html
+  and third_party/lua/VENDORED.md.
+- xxHash 0.8.3 by Yann Collet (third_party/xxhash/xxhash.h): BSD 2-Clause
+  licence, stated in the file header. Used to name textures the way PCSX2 does.
+
+Public references (no code copied, per the project's own notes)
+---------------------------------------------------------------
+- PCSX2: the texture replacement naming scheme, the DualShock 2 analog model and
+  defaults, and the 16:9 patch from its patch database (by nemesis2000) were
+  followed from public descriptions and data. No PCSX2 code is used.
+- ps2tek (https://psi-rockin.github.io/ps2tek/): the community PS2 hardware
+  reference, read for the floating point rounding behaviour.
+- GracemeriaRecomp (https://github.com/Dipshet/GracemeriaRecomp, GPL-3.0):
+  studied for its approach to ambient occlusion and settings. Our notes record that no code was copied or
+  run; this has not been audited line by line.
+- XeGTAO (Intel, MIT) was read about, not used (the occlusion shader here is a
+  simpler experiment of its own).
+
+Optional texture packs (NOT included; you download them yourself)
+------------------------------------------------------------------
+The runtime can load replacement textures from a texture_replacements folder
+(on by default, with no effect while the folder is empty; see
+docs/TEXTURE_PACKS.md). No pack is
+distributed with this project and none is required. Packs are third-party works
+derived from Bandai Namco artwork; follow each author's terms and do not
+redistribute them.
+
+- ACZero Enhancer by MrHammerhed (https://github.com/MrHammerhed/ACZero_Enhancer,
+  terrain tiles from release 0.24; also on ModDB as "ACZero Enhancer - HD
+  Texture Replacement and Improvement Framework"). The port can use its ground
+  tiles. The tile naming method (64-bit FNV-1a of a tile's 4096 original bytes)
+  comes from that project's converter source; no code was copied. Its software
+  licence was reported (by a web fetch) as a non-commercial variant of MIT.
+- OstrichMods Ace Combat PS2 Trilogy HD HUD Texture Pack (ostrichmods.com/trilogy):
+  textures by Ostrich; HUD and menu font (ACES5) by Roach Typografics; squadron
+  intro text by Stahl; texture dumping, IDing and organisation by Zaku and
+  PhantomPhanatic. Made for PCSX2; its page states no licence or redistribution
+  terms. Our notes found its files use PCSX2-style names, which the runtime
+  reads in general; this project's docs do not record a test with that pack.
+- Xbox Switch Buttons for Ace Combat Zero (ModDB addon of that title; author not
+  recorded here): button images that can be placed in a texture_replacements
+  folder named xbox-buttons, which the runtime gives priority.
+- A community PCSX2 HD texture pack for the game, named after the disc serial:
+  community PCSX2 pack, authors not identified here. If you know the source,
+  please add it.
+- Texture packs, general credit: the project owner reports that the packs used
+  in testing come from ostrich and from authors who published on ModDB. Which
+  pack is from which is not recorded yet. None of the pack files are in this
+  repository.

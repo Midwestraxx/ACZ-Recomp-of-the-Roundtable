@@ -4,6 +4,7 @@
 #include "ps2_mod.h"
 #include "ps2_modapi.h"
 #include "ps2_params.h"
+#include "ps2_game.h"
 #include "ps2_patch.h"
 #include "ps2_vfs.h"
 
@@ -394,11 +395,15 @@ static void requirements_resolve(void) {
             snprintf(why, sizeof why, "it needs mod ABI %d, and this runtime "
                      "has %d", m->abi, AC5_ABI_VERSION);
             switch_off(m, why);
-        } else if (m->game[0] && strcmp(m->game, "SLUS-20851")) {
+        } else if (m->game[0] && strcmp(m->game, PS2_GAME_ID)) {
             char why[200];
-            snprintf(why, sizeof why, "it is for %s, and this is SLUS-20851",
+            snprintf(why, sizeof why, "it is for %s, and this is " PS2_GAME_ID,
                      m->game);
             switch_off(m, why);
+        } else if (!PS2_GAME_AC5 && !m->game[0]) {
+            /* A mod that names no game may carry AC5 addresses, which would
+               corrupt this one. */
+            switch_off(m, "its mod.toml does not say game = \"" PS2_GAME_ID "\"");
         } else if (requires_each(m, NULL, NULL) < 0) {
             switch_off(m, "its requires line is malformed -- write it as "
                           "\"id\" or \"id >= 1.2\", separated by commas");
@@ -607,6 +612,11 @@ static int archive_member_setup(ps2_ctx *ctx, void *user) {
 }
 
 static void archive_driver_install(void) {
+    if (!PS2_GAME_AC5) {
+        ps2_vfs_pac_revert("changed DATA.PAC members are only supported in AC5: "
+                           "its loader hook has no " PS2_GAME_NAME " address");
+        return;
+    }
     if (ps2_code_hash(AC5_ULZ_SETUP, 4u) != ulz_setup_hash) {
         ps2_vfs_pac_revert("the code at 00102A78 is not DATA.PAC's decompressor "
                            "set-up this runtime was written against");
@@ -770,7 +780,7 @@ static void data_files_load(mod_info *m) {
 
 void ps2_mod_start(void) {
     if (mods_off) return;
-    if (ps2_vfs_pac_changed()) archive_driver_install();
+    if (ps2_vfs_pac_changed() && !ps2_vfs_pac_flat()) archive_driver_install();
     for (u32 k = 0; k < ps2_mod_count(); k++) {
         mod_info *m = &mods[load_order[k]];
         if (m->enabled) data_files_load(m);

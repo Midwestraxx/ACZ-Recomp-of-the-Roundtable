@@ -15,7 +15,7 @@ static struct {
 static struct { u64 sprites, native, fallback, claimed; } st_bb;
 
 void rn_billboard_init(void) {
-    const char *e = getenv("PS2_RN_BILLBOARD");
+    const char *e = PS2_DEVENV("PS2_RN_BILLBOARD");
     rn_billboard_on = !(e && *e == '0');
 }
 

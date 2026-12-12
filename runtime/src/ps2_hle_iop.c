@@ -1,6 +1,7 @@
 #include "ps2_runtime.h"
 #include "ps2_hle.h"
 #include "ps2_vfs.h"
+#include "ps2_game.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,7 +56,7 @@ static int lgdev_rpc(ps2_ctx *ctx, u32 fno, u32 send, int ssize,
 
 #define DBC_SID_MAIN    0x80001300u
 #define DBC_FNO_VERSION 0x80001363u
-#define DBC_VERSION     0x0300u
+#define DBC_VERSION     PS2_GAME_DBC_VERSION
 
 static int dbc_rpc(ps2_ctx *ctx, u32 fno, u32 send, int ssize,
                    u32 recv, int rsize) {
@@ -73,7 +74,8 @@ static int dev_rpc(ps2_ctx *ctx, u32 fno, u32 send, int ssize,
                    u32 recv, int rsize) {
     (void)ctx; (void)ssize;
     zero_reply(recv, rsize);
-    if (fno == DEV_FNO_REPORT) ps2_dbc_report(send, recv, rsize);
+    /* The report reads AC5's object layout. */
+    if (PS2_GAME_AC5 && fno == DEV_FNO_REPORT) ps2_dbc_report(send, recv, rsize);
     return 0;
 }
 
@@ -100,6 +102,10 @@ void ps2_iop_services_register(void) {
     ps2_rpc_register(DBC_SID_MAIN, dbc_rpc,  "dbcman");
     ps2_rpc_register(0x8000131Bu, dbc_rpc,   "dbcman-b");
     ps2_rpc_register(0x8000131Cu, dbc_rpc,   "dbcman-c");
+    if (!PS2_GAME_AC5) {   /* AC Zero's libdbc 3.02 also binds these two */
+        ps2_rpc_register(0x8000131Eu, dbc_rpc, "dbcman-e");
+        ps2_rpc_register(0x8000131Fu, dbc_rpc, "dbcman-f");
+    }
     ps2_rpc_register(0x80000001u, ok_rpc,    "fileio");
     ps2_rpc_register(0x80000003u, ok_rpc,    "sysmem");
     ps2_rpc_register(0x80000006u, ok_rpc,    "loadfile");
@@ -254,6 +260,18 @@ static int nufile_rpc_inner(ps2_ctx *ctx, u32 fno, u32 send, int ssize,
                     fd, (unsigned long long)pos, off, whence,
                     (unsigned long long)size);
         ps2_w32(recv, (u32)pos);
+        return 0;
+    }
+    case 6: {
+        /* File size of an open handle.  AC Zero's table loader (00120640)
+         * allocates this many bytes and then reads them; AC5 does not use it. */
+        u32 fd = ps2_r32(send + 0x08);
+        if (fd >= NUFILE_MAX_FD || !nufile_fds[fd].used) {
+            ps2_log("nufile: size of bad handle %u", fd);
+            ps2_w32(recv, (u32)-1);
+            return 0;
+        }
+        ps2_w32(recv, nufile_fds[fd].f->size);
         return 0;
     }
     case 8: {
@@ -426,7 +444,7 @@ static int nusound_rpc(ps2_ctx *ctx, u32 fno, u32 send, int ssize, u32 recv, int
                 ps2_nustream_command(cmd, a, nusound_filename);
             nusound_control(cmd, a);
         }
-        if (cmd && getenv("PS2_TRACE_NUSOUND"))
+        if (cmd && PS2_DEVENV("PS2_TRACE_NUSOUND"))
             ps2_log("nusound: cmd %u %08X %08X %08X %08X %08X %08X %08X",
                     cmd, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
     }
@@ -507,9 +525,11 @@ void ps2_nusound_report(void) {
 }
 
 void ps2_dump_archive(const char *when) {
-    u32 app = ps2_r32(0x004432ACu);
-    u32 ar  = app ? ps2_r32(app + 19540u) : 0;
+    u32 app, ar;
     int s;
+    if (!PS2_GAME_AC5) return;          /* AC5 globals and struct offsets */
+    app = ps2_r32(0x004432ACu);
+    ar  = app ? ps2_r32(app + 19540u) : 0;
     if (!ar) { ps2_log("archive[%s]: app=%08X, no object", when, app); return; }
     ps2_log("archive[%s]: app=%08X obj=%08X mode=%u tbl{n=%u p=%08X} pacend=%08X",
             when, app, ar, ps2_r8(ar), ps2_r32(ar + 56), ps2_r32(ar + 64),
@@ -565,7 +585,7 @@ void ps2_stop_scene(int major, int minor, int frames) {
     stop_minor = minor;
     stop_frames = frames > 0 ? frames : 90;
     stop_seen = 0;
-    if (!getenv("PS2_DIAG_AFTER")) ps2_diag_armed = 0;
+    if (!PS2_DEVENV("PS2_DIAG_AFTER")) ps2_diag_armed = 0;
 }
 
 void ps2_stop_scene_check(unsigned major, unsigned minor) {
@@ -635,6 +655,7 @@ void hook_scene(ps2_ctx *ctx) {
     static u32 scanned[8];
     static unsigned scanned_n;
     u32 obj = ps2_arg(ctx, 0);
+    if (!PS2_GAME_AC5) return;          /* AC5's scene object layout */
     {
         unsigned i;
         for (i = 0; i < scanned_n; i++) if (scanned[i] == obj) break;
@@ -659,8 +680,8 @@ void hook_scene(ps2_ctx *ctx) {
 #define last_mode last_mode2
 #define last_bst  last_bst2
 #define last_hdr  last_hdr2
-        if (tl < 0) { const char *e = getenv("PS2_TRACE_LOAD");
-                      tl = (e && *e && *e != '0'); }
+        if (tl < 0) { const char *e = PS2_DEVENV("PS2_TRACE_LOAD");
+                      tl = PS2_GAME_AC5 && e && *e && *e != '0'; }
         if (tl) {
             u32 base = ps2_r32(0x00448270u - 20420u);
             u32 o    = base ? ps2_r32(base + 19596u) : 0u;
@@ -815,12 +836,13 @@ void hook_scene(ps2_ctx *ctx) {
 
 void hook_scene_next(ps2_ctx *ctx) {
     u32 obj = ps2_arg(ctx, 0);
+    if (!PS2_GAME_AC5) return;          /* AC5's scene object layout */
     ps2_log("scene: transition from %u.%u", ps2_r8(obj + 8), ps2_r8(obj + 9));
 }
 
 #define NUSNDSTR_SID 0x81000201u
 
-#define NUSNDSTR_SEQ 0x0047EC9Cu
+#define NUSNDSTR_SEQ PS2_GAME_NUSNDSTR_SEQ
 
 static u32 nusndstr_seq;
 static u64 nusndstr_transfers, nusndstr_bytes;
@@ -909,7 +931,9 @@ static int radio_ptr(u32 p, u32 size) {
 }
 static int radio_trace(void) {
     static int enabled = -1;
-    if (enabled < 0) enabled = getenv("PS2_SPEED_LOG") || getenv("PS2_TRACE_RADIO");
+    /* The radio hooks decode AC5's structures. */
+    if (enabled < 0) enabled = PS2_GAME_AC5
+        && (PS2_DEVENV("PS2_SPEED_LOG") || PS2_DEVENV("PS2_TRACE_RADIO"));
     return enabled;
 }
 void hook_radio_request(ps2_ctx *ctx) {
@@ -1061,16 +1085,16 @@ static u64 nusndstr_walk(u32 send, int ssize) {
     if (bad) {
         static int said;
         nusndstr_desync++;
-        if (!said || getenv("PS2_NUSNDSTR_STRICT")) {
+        if (!said || PS2_DEVENV("PS2_NUSNDSTR_STRICT")) {
             said = 1;
             ps2_log("nusndstr: list desync -- %s at byte %u of %d, after %u of "
                     "%u records", bad, off, ssize, n, claimed);
         }
-        if (getenv("PS2_NUSNDSTR_STRICT"))
+        if (PS2_DEVENV("PS2_NUSNDSTR_STRICT"))
             ps2_fatal("nusndstr: refusing to continue past a desynced command "
                       "list (PS2_NUSNDSTR_STRICT)");
     }
-    if (getenv("PS2_TRACE_NUSNDSTR"))
+    if (PS2_DEVENV("PS2_TRACE_NUSNDSTR"))
         ps2_log("nusndstr: list of %u records, %u bytes%s",
                 count, off, bad ? " (DESYNCED)" : "");
     return total;

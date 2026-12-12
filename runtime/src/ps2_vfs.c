@@ -17,9 +17,10 @@
 #define ULZ_MAGIC     0x1A7A6C55u
 #define ULZ_HEADER    16u
 #define MEMBER_ALIGN  16u
+#define FLAT_PAD      0xCC
 #define PAC_PREFIX    "BIN/DATA.PAC/"
 
-typedef enum { SRC_IMAGE, SRC_TREE, SRC_HOST, SRC_MEMORY } vfs_src;
+typedef enum { SRC_IMAGE, SRC_TREE, SRC_HOST, SRC_MEMORY, SRC_ARCHIVE } vfs_src;
 
 typedef struct vfs_claim vfs_claim;
 
@@ -71,7 +72,7 @@ typedef struct { u32 index; vfs_claim *claim; } pac_over;
 
 typedef struct {
     u32 off, packed, unpacked;
-    u32 size;
+    u32 size, new_off;
     int loaded;
     u32 nfiles;
     u32 *offs;
@@ -84,6 +85,15 @@ typedef struct { char *name; u32 member, index; } pac_name;
 static pac_member *pac;
 static u32 pac_count, pac_nchanged;
 static vfs_node *pac_node, *tbl_node;
+/* DATA.PAC as it was opened.  Originals are always read through this, because
+ * in the flat form pac_node itself turns into a generated file under mods. */
+static vfs_node pac_orig;
+/* DATA.TBL has two forms, told apart by its length.  AC5: offset and packed
+ * size pairs, then unpacked sizes; members are ULZ streams.  Flat (AC Zero):
+ * the pairs only; members are stored as they are. */
+static int pac_flat;
+static u8 *flat_cache;
+static u32 flat_cache_member = 0xFFFFFFFFu, flat_cache_len;
 static struct { vfs_src src; u8 *mem; char *host; u64 image_off; } tbl_orig;
 static pac_name *pnames;
 static u32 npnames;
@@ -94,6 +104,7 @@ static u32 rd32(const u8 *p) { u32 v; memcpy(&v, p, 4); return v; }
 static void wr32(u8 *p, u32 v) { memcpy(p, &v, 4); }
 static u32 align16(u32 n) { return (n + MEMBER_ALIGN - 1u) & ~(MEMBER_ALIGN - 1u); }
 static u32 sectors_of(u32 size) { return size ? (size + SECTOR - 1u) / SECTOR : 1u; }
+static u64 sector_up(u64 n) { return (n + SECTOR - 1u) & ~(u64)(SECTOR - 1u); }
 
 static char upc(char c) { return (c >= 'a' && c <= 'z') ? (char)(c - 32) : c; }
 
@@ -251,6 +262,8 @@ static vfs_node *add_node(const char *name, u32 size) {
     return n;
 }
 
+static void archive_read(u64 pos, u32 len, u8 *dst);
+
 static void node_read(vfs_node *n, u64 pos, u32 len, u8 *dst) {
     u32 data = 0;
     if (pos < n->f.size) {
@@ -260,6 +273,9 @@ static void node_read(vfs_node *n, u64 pos, u32 len, u8 *dst) {
     if (data < len) memset(dst + data, 0, len - data);
     if (!data) return;
     switch (n->src) {
+    case SRC_ARCHIVE:
+        archive_read(pos, data, dst);
+        return;
     case SRC_MEMORY:
         memcpy(dst, n->mem + pos, data);
         return;
@@ -525,9 +541,9 @@ s64 ps2_vfs_ulz_decode(const u8 *src, u32 len, u8 *dst, u32 cap) {
 }
 
 static void pac_read(u64 pos, u32 len, u8 *dst) {
-    u64 end = (u64)pac_node->f.size;
+    u64 end = (u64)pac_orig.f.size;
     u32 have = pos < end ? (u32)((end - pos) < len ? end - pos : len) : 0;
-    if (have) node_read(pac_node, pos, have, dst);
+    if (have) node_read(&pac_orig, pos, have, dst);
     if (have < len) memset(dst + have, 0, len - have);
 }
 
@@ -538,6 +554,11 @@ static s64 pac_prefix(u32 m, u8 *dst, u32 want) {
     u8 *bc, *bl, *bt;
     ulz_streams s;
     s64 got;
+    if (pac_flat) {
+        if (want > pm->unpacked) want = pm->unpacked;
+        pac_read(pm->off, want, dst);
+        return want;
+    }
     if (pm->packed < ULZ_HEADER) return -1;
     pac_read(pm->off, ULZ_HEADER, head);
     if (ulz_header(head, pm->packed, &size, &shift, &lit, &tok) != 0) return -1;
@@ -640,6 +661,11 @@ static u64 pac_layout(const pac_member *pm, u32 *new_offs) {
     return at;
 }
 
+/* A flat member's table size is a whole number of sectors. */
+static u64 pac_rebuilt_size(u64 layout_end) {
+    return pac_flat ? sector_up(layout_end) : layout_end;
+}
+
 static int pname_cmp_pos(const void *a, const void *b) {
     const pac_name *x = (const pac_name *)a, *y = (const pac_name *)b;
     if (x->member != y->member) return x->member < y->member ? -1 : 1;
@@ -657,18 +683,30 @@ static int pname_cmp_name(const void *a, const void *b) {
 static int names_loaded;
 
 static void names_load(void) {
-    static const char *where[] = { NULL, "config/pac_names.txt",
-                                   "pac_names.txt", "../config/pac_names.txt" };
+    /* A name list only describes the archive it was made from, so the flat
+     * form never picks up AC5's by default. */
+    static const char *ac5_where[4] = { NULL, "config/pac_names.txt",
+                                        "pac_names.txt",
+                                        "../config/pac_names.txt" };
+    static const char *flat_where[4] = { NULL, "config/zero/pac_names.txt",
+                                         "pac_names_zero.txt",
+                                         "../config/zero/pac_names.txt" };
+    const char **where = pac_flat ? flat_where : ac5_where;
     char line[512];
     FILE *fp = NULL;
     u32 cap = 0;
     if (names_loaded || !pac) return;
     names_loaded = 1;
     where[0] = getenv("PS2_MOD_NAMES");
-    for (unsigned i = 0; i < sizeof where / sizeof where[0]; i++) {
+    for (unsigned i = 0; i < 4u; i++) {
         if (!where[i] || !*where[i]) continue;
         fp = fopen(where[i], "r");
         if (fp) { ps2_log("vfs: archive names from %s", where[i]); break; }
+    }
+    if (!fp && pac_flat) {
+        ps2_log("vfs: no name list for this archive, so files inside DATA.PAC "
+                "are named by position (BIN/DATA.PAC/<member>/#<index>)");
+        return;
     }
     if (!fp) {
         ps2_log("vfs: no pac_names.txt, so files inside DATA.PAC can only be "
@@ -768,9 +806,26 @@ static int parse_scoped(const char *path, u32 *member, u32 *index) {
     return -1;
 }
 
+/* The flat form's rebuild moves members, which only works if they sit in
+ * table order without overlapping, as they do on the disc. */
+static int flat_table_ok(const u8 *tbl, u32 count, u32 pac_size) {
+    u64 at = 0;
+    for (u32 i = 0; i < count; i++) {
+        u32 off = rd32(tbl + 8u + 8u * i), size = rd32(tbl + 12u + 8u * i);
+        if (off < at || (u64)off + size > pac_size) {
+            ps2_log("vfs: DATA.TBL entry %u (offset %u, %u bytes) overlaps the "
+                    "one before it or runs past DATA.PAC", i, off, size);
+            return 0;
+        }
+        at = (u64)off + size;
+    }
+    return 1;
+}
+
 static int pac_open(void) {
     u8 *tbl;
-    u32 len;
+    u32 len, count = 0;
+    int ok = 0;
     tbl_node = lookup("BIN/DATA.TBL");
     pac_node = lookup("BIN/DATA.PAC");
     if (!tbl_node || !pac_node) return -1;
@@ -778,23 +833,71 @@ static int pac_open(void) {
     tbl = (u8 *)malloc(len ? len : 1u);
     if (!tbl) ps2_fatal("vfs: out of memory reading DATA.TBL");
     node_read(tbl_node, 0, len, tbl);
-    if (len < 8 || (u64)8u + 12ull * rd32(tbl) != len) {
+    if (len >= 8) {
+        count = rd32(tbl);
+        if ((u64)8u + 12ull * count == len) {
+            ok = 1;
+        } else if ((u64)8u + 8ull * count == len) {
+            ok = flat_table_ok(tbl, count, pac_node->f.size);
+            pac_flat = ok;
+        }
+    }
+    if (!ok) {
         ps2_log("vfs: DATA.TBL is %u bytes, which is not a table; the archive "
                 "is not opened", len);
         free(tbl);
         tbl_node = pac_node = NULL;
         return -1;
     }
-    pac_count = rd32(tbl);
-    pac = (pac_member *)calloc(pac_count, sizeof *pac);
+    pac_orig = *pac_node;
+    pac_count = count;
+    pac = (pac_member *)calloc(pac_count ? pac_count : 1u, sizeof *pac);
     if (!pac) ps2_fatal("vfs: out of memory reading DATA.TBL");
     for (u32 i = 0; i < pac_count; i++) {
         pac[i].off = rd32(tbl + 8u + 8u * i);
         pac[i].packed = rd32(tbl + 12u + 8u * i);
-        pac[i].unpacked = rd32(tbl + 8u + 8u * pac_count + 4u * i);
+        pac[i].unpacked = pac_flat ? pac[i].packed
+                                   : rd32(tbl + 8u + 8u * pac_count + 4u * i);
         pac[i].size = pac[i].unpacked;
+        pac[i].new_off = pac[i].off;
     }
     free(tbl);
+    if (pac_flat)
+        ps2_log("vfs: DATA.TBL is the flat form: %u members, stored "
+                "uncompressed", pac_count);
+    return 0;
+}
+
+static void pac_drop_overrides(void) {
+    for (u32 m = 0; m < pac_count; m++) {
+        for (u32 o = 0; o < pac[m].nover; o++) {
+            pac[m].over[o].claim->won = 0;
+            pac[m].over[o].claim->heap_delta = 0;
+        }
+        free(pac[m].over);
+        pac[m].over = NULL;
+        pac[m].nover = 0;
+        pac[m].size = pac[m].unpacked;
+        pac[m].new_off = pac[m].off;
+    }
+    pac_nchanged = 0;
+}
+
+/* Flat form: members after a changed one move by however many sectors it grew
+ * or shrank, so the generated DATA.PAC keeps the disc's order and alignment. */
+static int flat_place(u32 *total) {
+    s64 shift = 0, end;
+    for (u32 m = 0; m < pac_count; m++) {
+        s64 at = (s64)pac[m].off + shift;
+        if (at < 0 || at > 0xFFFFFFFFll) return -1;
+        pac[m].new_off = (u32)at;
+        if (pac[m].nover)
+            shift += (s64)sector_up(pac[m].size)
+                     - (s64)sector_up(pac[m].unpacked);
+    }
+    end = (s64)pac_orig.f.size + shift;
+    if (end < 0 || end > 0xFFFFFFFFll) return -1;
+    *total = (u32)end;
     return 0;
 }
 
@@ -970,8 +1073,8 @@ static void resolve_archive(vfs_claim **pending, u32 npending) {
             pm->nover++;
             a = b;
         }
-        {
-            u64 size = pac_layout(pm, NULL);
+        if (pm->nover || !pac_flat) {
+            u64 size = pac_rebuilt_size(pac_layout(pm, NULL));
             if (size > PS2_RAM_SIZE) {
                 ps2_log("vfs: DATA.PAC member %u would be %llu bytes with its "
                         "mods, more than the machine's whole 32 MB; its mod "
@@ -1004,42 +1107,59 @@ static void resolve_archive(vfs_claim **pending, u32 npending) {
                 k->lose->priority, k->lose->path);
     }
     if (!pac_nchanged) return;
+    if (pac_flat) {
+        u32 total;
+        if (flat_place(&total) != 0) {
+            ps2_log("vfs: with these mods DATA.PAC would pass 4 GB; archive "
+                    "mods are not applied");
+            pac_drop_overrides();
+            return;
+        }
+        pac_node->src = SRC_ARCHIVE;
+        pac_node->f.size = total;
+    }
 
     tbl = (u8 *)malloc(tbl_node->f.size);
     if (!tbl) ps2_fatal("vfs: out of memory generating DATA.TBL");
     node_read(tbl_node, 0, tbl_node->f.size, tbl);
-    for (u32 m = 0; m < pac_count; m++)
-        wr32(tbl + 8u + 8u * pac_count + 4u * m, pac[m].size);
+    for (u32 m = 0; m < pac_count; m++) {
+        if (pac_flat) {
+            wr32(tbl + 8u + 8u * m, pac[m].new_off);
+            wr32(tbl + 12u + 8u * m, pac[m].size);
+        } else {
+            wr32(tbl + 8u + 8u * pac_count + 4u * m, pac[m].size);
+        }
+    }
     tbl_orig.src = tbl_node->src;
     tbl_orig.mem = tbl_node->mem;
     tbl_orig.host = tbl_node->host;
     tbl_orig.image_off = tbl_node->image_off;
     tbl_node->src = SRC_MEMORY;
     tbl_node->mem = tbl;
-    ps2_log("vfs: %u DATA.PAC member(s) changed by mods; DATA.TBL is generated",
-            pac_nchanged);
+    ps2_log("vfs: %u DATA.PAC member(s) changed by mods; DATA.TBL is generated%s",
+            pac_nchanged, pac_flat ? ", and so is DATA.PAC" : "");
 }
 
 void ps2_vfs_pac_revert(const char *why) {
     if (!pac_nchanged) return;
+    if (pac_flat) {
+        /* Nothing depends on a hook: the game reads the generated files, and
+         * their sector layout is fixed once the disc is open. */
+        ps2_log("vfs: archive mods stay on, as a flat archive needs no "
+                "decompressor hook (revert asked for: %s)",
+                why ? why : "no reason given");
+        return;
+    }
     ps2_log("vfs: archive mods are OFF -- %s", why ? why : "no reason given");
     free(tbl_node->mem);
     tbl_node->src = tbl_orig.src;
     tbl_node->mem = tbl_orig.mem;
     tbl_node->host = tbl_orig.host;
     tbl_node->image_off = tbl_orig.image_off;
-    for (u32 m = 0; m < pac_count; m++) {
-        for (u32 o = 0; o < pac[m].nover; o++) {
-            pac[m].over[o].claim->won = 0;
-            pac[m].over[o].claim->heap_delta = 0;
-        }
-        free(pac[m].over);
-        pac[m].over = NULL;
-        pac[m].nover = 0;
-        pac[m].size = pac[m].unpacked;
-    }
-    pac_nchanged = 0;
+    pac_drop_overrides();
 }
+
+int ps2_vfs_pac_flat(void) { return pac_flat; }
 
 u32 ps2_vfs_pac_changed(void) { return pac_nchanged; }
 
@@ -1068,29 +1188,46 @@ static int compose_locked(u32 m, u8 **out, u32 *len) {
     pac_member *pm;
     u8 *packed, *orig, *buf;
     u32 *new_offs;
-    u64 size;
+    u64 size, end;
     s64 got;
     if (m >= pac_count || !pac_node) return -1;
     pm = &pac[m];
+    /* As stored.  An empty flat directory is padded unlike a rebuilt one, and
+     * an unchanged member needs no parsing at all. */
+    if (pac_flat && !pm->nover) {
+        orig = (u8 *)malloc(pm->unpacked ? pm->unpacked : 1u);
+        if (!orig) ps2_fatal("vfs: out of memory composing an archive member");
+        pac_read(pm->off, pm->unpacked, orig);
+        *out = orig;
+        *len = pm->unpacked;
+        return 0;
+    }
     if (pac_load_header(m) != 0) return -1;
-    packed = (u8 *)malloc(pm->packed ? pm->packed : 1u);
     orig = (u8 *)malloc(pm->unpacked ? pm->unpacked : 1u);
     new_offs = (u32 *)malloc((pm->nfiles ? pm->nfiles : 1u) * sizeof *new_offs);
-    if (!packed || !orig || !new_offs)
+    if (!orig || !new_offs)
         ps2_fatal("vfs: out of memory composing an archive member");
-    pac_read(pm->off, pm->packed, packed);
-    got = ps2_vfs_ulz_decode(packed, pm->packed, orig, pm->unpacked);
-    free(packed);
-    if (got != (s64)pm->unpacked) {
-        ps2_log("vfs: DATA.PAC member %u did not decode (%lld of %u bytes)", m,
-                (long long)got, pm->unpacked);
-        free(orig);
-        free(new_offs);
-        return -1;
+    if (pac_flat) {
+        pac_read(pm->off, pm->unpacked, orig);
+    } else {
+        packed = (u8 *)malloc(pm->packed ? pm->packed : 1u);
+        if (!packed) ps2_fatal("vfs: out of memory composing an archive member");
+        pac_read(pm->off, pm->packed, packed);
+        got = ps2_vfs_ulz_decode(packed, pm->packed, orig, pm->unpacked);
+        free(packed);
+        if (got != (s64)pm->unpacked) {
+            ps2_log("vfs: DATA.PAC member %u did not decode (%lld of %u bytes)",
+                    m, (long long)got, pm->unpacked);
+            free(orig);
+            free(new_offs);
+            return -1;
+        }
     }
-    size = pac_layout(pm, new_offs);
+    end = pac_layout(pm, new_offs);
+    size = pac_rebuilt_size(end);
     buf = (u8 *)calloc(1, (size_t)size);
     if (!buf) ps2_fatal("vfs: out of memory composing an archive member");
+    if (size > end) memset(buf + end, FLAT_PAD, (size_t)(size - end));
     wr32(buf, pm->nfiles);
     for (u32 k = 0; k < pm->nfiles; k++) {
         const pac_over *ov;
@@ -1105,6 +1242,55 @@ static int compose_locked(u32 m, u8 **out, u32 *len) {
     *out = buf;
     *len = (u32)size;
     return 0;
+}
+
+/* Reads of the generated flat DATA.PAC.  Called with vfs_lock held.  One
+ * rebuilt member is kept, as the game reads a member in consecutive pieces. */
+static void archive_read(u64 pos, u32 len, u8 *dst) {
+    while (len) {
+        u32 lo = 0, hi = pac_count, run = len, m;
+        const pac_member *pm;
+        u64 next, rel;
+        while (lo < hi) {
+            u32 mid = lo + (hi - lo) / 2u;
+            if (pac[mid].new_off <= pos) lo = mid + 1u;
+            else hi = mid;
+        }
+        next = lo < pac_count ? pac[lo].new_off : (u64)pac_node->f.size;
+        if (next > pos && next - pos < run) run = (u32)(next - pos);
+        m = lo - 1u;
+        pm = lo ? &pac[m] : NULL;
+        if (!pm) {
+            pac_read(pos, run, dst);
+        } else if (!pm->nover) {
+            pac_read((u64)pm->off + (pos - pm->new_off), run, dst);
+        } else if ((rel = pos - pm->new_off) >= pm->size) {
+            memset(dst, 0, run);
+        } else {
+            if (pm->size - rel < run) run = (u32)(pm->size - rel);
+            if (flat_cache_member != m) {
+                free(flat_cache);
+                flat_cache = NULL;
+                flat_cache_member = m;
+                if (compose_locked(m, &flat_cache, &flat_cache_len) != 0) {
+                    flat_cache = NULL;
+                    flat_cache_len = 0;
+                    ps2_log("vfs: DATA.PAC member %u could not be built; it "
+                            "reads as zeros", m);
+                } else {
+                    pac_fills++;
+                    pac_fill_bytes += flat_cache_len;
+                }
+            }
+            if (rel + run <= flat_cache_len)
+                memcpy(dst, flat_cache + rel, run);
+            else
+                memset(dst, 0, run);
+        }
+        dst += run;
+        pos += run;
+        len -= run;
+    }
 }
 
 int ps2_vfs_pac_compose(u32 member, u8 **out, u32 *len) {

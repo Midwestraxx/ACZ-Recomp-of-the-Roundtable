@@ -1,12 +1,13 @@
 #include "ps2_runtime.h"
 #include "ps2_patch.h"
+#include "ps2_game.h"
 
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define CODE_END 0x003992C0u
+#define CODE_END PS2_GAME_CODE_END
 
 enum { P_ACTIVE, P_CONFLICT, P_REMOVED };
 

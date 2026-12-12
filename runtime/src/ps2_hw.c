@@ -1,3 +1,4 @@
+#include "ps2_diag.h"
 #include "ps2_runtime.h"
 #include "ps2_hle.h"
 #include "ps2_capture.h"
@@ -97,7 +98,7 @@ static void timer_sync(int ch) {
 
     if (timer_last_ns[ch] == 0) timer_last_ns[ch] = now;
     {   static int det = -1;
-        if (det < 0) det = getenv("PS2_TIMER_DET") ? 1 : 0;
+        if (det < 0) det = PS2_DEVENV("PS2_TIMER_DET") ? 1 : 0;
         if (det) {
             static u64 seen[4], used[4];
             static u32 reads[4], reads_prev[4];
@@ -169,7 +170,7 @@ static void timer_write_mode(int ch, u32 v) {
 void ps2_timers_tick(void) {
     timer_det_fields++;
     for (int i = 0; i < 4; i++) timer_sync(i);
-    if (getenv("PS2_TIMER_TRACE")) {
+    if (PS2_DEVENV("PS2_TIMER_TRACE")) {
         static u64 field;
         static u32 prev[4];
         static u64 sum[4];
@@ -469,7 +470,7 @@ static u32 gif_dump_left, gif_dump_skip;
 static u64 gif_kick_empty, gif_kick_drawn;
 
 void ps2_gif_dump_arm(u32 packets) {
-    const char *e = getenv("PS2_GIF_DUMP_SKIP");
+    const char *e = PS2_DEVENV("PS2_GIF_DUMP_SKIP");
     gif_dump_left = packets;
     gif_dump_skip = e ? (u32)strtoul(e, NULL, 0) : 0;
 }
@@ -690,15 +691,7 @@ static void dma_to_peripheral(int ch, u32 madr, u32 qwc) {
         break;
     case 9: {
         u32 sadr = dma[9].sadr & (PS2_SPR_SIZE - 1u);
-        if (ps2_watch_addr && (ps2_watch_addr & 0x80000000u) == 0u) {
-            u32 lo = 0x70000000u + sadr, hi = lo + qwc * 16u - 1u;
-            if (hi >= ps2_watch_addr && lo <= ps2_watch_last) {
-                static u32 said;
-                if (said++ < 32u)
-                    ps2_log("watch: toSPR wrote %08X..%08X (madr=%08X qwc=%u)",
-                            lo, hi, madr, qwc);
-            }
-        }
+        ps2_diag_spr_write(sadr, qwc, madr);
         for (u32 i = 0; i < qwc; i++) {
             memcpy(ps2_spr + ((sadr + i * 16) & (PS2_SPR_SIZE - 16)),
                    &src[i], 16);
@@ -1114,6 +1107,7 @@ static u32 hw_read32(u32 a) {
     case 0x1000F000u: ps2_kernel_poll_vblank(); return intc_stat_read(intc_stat);
     case 0x1000F010u: return intc_mask;
     case 0x1000F520u: return d_enable;
+    case 0x10003C00u: ps2_gfxq_path_query(); return 0;   /* VIF1_STAT */
     default: break;
     }
     if (a >= 0x1000F200u && a < 0x1000F300u) return ps2_sif_reg_read(a);
@@ -1222,7 +1216,7 @@ static u32 intc_stat_read(u32 stat_now) {
     struct timespec ts;
     u64 now;
     if (enabled < 0) {
-        const char *e = getenv("PS2_VSYNC_SLEEP");
+        const char *e = PS2_DEVENV("PS2_VSYNC_SLEEP");
         enabled = !(e && *e == '0');
     }
     if (!enabled) return stat_now;
@@ -1360,6 +1354,12 @@ u64 ps2_gs_priv_read(u32 addr) {
     if (addr == 0x12001000u) return gs_csr;
     if (addr == 0x12001010u) return gs_imr;
     return gs_priv_ee[idx & 0x1FFu];
+}
+
+/* The privileged registers as written in queue order: what the graphics thread
+ * has reached, not the newest value the game has written. */
+u64 ps2_gs_priv_read_ordered(u32 addr) {
+    return gs_priv[((addr & 0x1FF0u) >> 4) & 0x1FFu];
 }
 
 void ps2_gs_vblank(void) {

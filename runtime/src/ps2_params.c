@@ -2,6 +2,7 @@
 #include "ps2_hle.h"
 #include "ps2_hook.h"
 #include "ps2_params.h"
+#include "ps2_game.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -145,6 +146,13 @@ void ps2_params_start(void) {
         trace = e && *e && *e != '0';
     }
     if (hooked || (!nov && !trace)) return;
+    if (!PS2_GAME_AC5) {
+        static int said;
+        if (!said++)
+            ps2_log("param: the parameter getters are known for AC5 only; "
+                    "overrides and tracing do nothing in " PS2_GAME_NAME);
+        return;
+    }
     hooked = 1;
     for (unsigned i = 0; i < NGETTERS; i++) {
         if (ps2_hook_after(getters[i].addr, getter_after, (void *)(uintptr_t)i,

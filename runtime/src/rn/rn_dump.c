@@ -55,8 +55,8 @@ static void flush_unpack(void) {
 }
 
 void rn_dump_init(void) {
-    const char *p = getenv("PS2_RN_DUMP");
-    const char *n = getenv("PS2_RN_DUMP_FIELD");
+    const char *p = PS2_DEVENV("PS2_RN_DUMP");
+    const char *n = PS2_DEVENV("PS2_RN_DUMP_FIELD");
     if (!p || !*p) return;
     df = fopen(p, "w");
     if (!df) return;

@@ -12,6 +12,7 @@ import verify_vu
 from ps2recomp import __main__ as pipeline
 
 root = Path(__file__).resolve().parents[1]
+(root / 'out').mkdir(exist_ok=True)  # scratch space; absent in a fresh clone
 
 words = {0x1000: 0x10800003, 0x1004: 0x2484FFFF, 0x1008: 0x1C80FFFE,
          0x100C: 0, 0x1010: 0x03E00008, 0x1014: 0}

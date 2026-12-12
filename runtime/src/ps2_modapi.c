@@ -3,6 +3,7 @@
 #include "ps2_hook.h"
 #include "ps2_modapi.h"
 #include "ps2_params.h"
+#include "ps2_game.h"
 #include "ps2_patch.h"
 #include "ps2_vfs.h"
 
@@ -376,6 +377,10 @@ static int scene_dispatch_hook(ps2_ctx *ctx, void *user) {
 
 static int events_hook(void) {
     if (events_hooked) return 0;
+    if (!PS2_GAME_AC5) {
+        ps2_log("mod: frame and scene events are not available in " PS2_GAME_NAME);
+        return -1;
+    }
     if (ps2_hook_before(AC5_SCENE_DISPATCH, scene_dispatch_hook, NULL, INT_MAX,
                         "mod host (frame and scene events)") < 0)
         return -1;
@@ -688,7 +693,7 @@ const ac5_api *ps2_modapi_for(const char *mod_id, int priority,
     m->config_get = config_get;
 
     m->api.abi_version = AC5_ABI_VERSION;
-    m->api.game_id = "SLUS-20851";
+    m->api.game_id = PS2_GAME_ID;
     m->api.mod_id = m->id;
     m->api.priority = priority;
     m->api.log = api_log;

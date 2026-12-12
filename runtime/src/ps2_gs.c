@@ -1,3 +1,8 @@
+#include "ps2_texrep.h"
+#include "ps2_texseen.h"
+#include "ps2_gs_texskip.h"
+#include "ps2_diag.h"
+#include <SDL3/SDL_timer.h>
 #include "ps2_runtime.h"
 extern int ps2_gif_path;
 #include "ps2_vk.h"
@@ -5,11 +10,13 @@ extern int ps2_gif_path;
 #include "ps2_hle.h"
 #include "ps2_statecap.h"
 #include "ps2_capture.h"
+#include "ps2_texdump.h"
 #include "rn.h"
 #include "rn/rn_int.h"
 #include <stdio.h>
 #include <time.h>
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 
 u64  ps2_gs_priv_read(u32 addr);
@@ -97,7 +104,7 @@ static u32 gs_dirty_owner;
 static u16 gs_dirty_owner_bw;
 static u8  gs_dirty_owner_psm;
 
-#define GS_SHADOW_MAX 1024
+#define GS_SHADOW_MAX 4096
 static struct {
     u32 owner;
     u16 owner_bw;
@@ -226,7 +233,7 @@ static unsigned gs_shcens_n;
 static int gs_shadow_off(void) {
     static int v = -1;
     if (v < 0) {
-        const char *e = getenv("PS2_TEX_NOSHADOW");
+        const char *e = PS2_DEVENV("PS2_TEX_NOSHADOW");
         v = (e && *e && *e != '0') ? 1 : 0;
         if (v) ps2_log("gs: page shadows disabled (PS2_TEX_NOSHADOW)");
     }
@@ -412,7 +419,7 @@ static void gs_swz_init(void) {
     static const u32 bw[4] = { 8, 16, 16, 32 };
     static const u32 bh[4] = { 8,  8, 16, 16 };
     static const u32 bits[4] = { 32, 16, 8, 4 };
-    const char *e = getenv("PS2_GS_LINEAR_BLOCK");
+    const char *e = PS2_DEVENV("PS2_GS_LINEAR_BLOCK");
     int linear = e && *e && *e != '0';
     u32 c, x, y;
     for (c = 0; c < 4; c++)
@@ -426,17 +433,6 @@ static void gs_swz_init(void) {
                 "the pre-swizzle model");
     gs_swz_ready = 1;
 }
-
-typedef struct {
-    u32 pw, ph;
-    u32 bw, bh;
-    u32 bits;
-    const u8 *tab;
-    u32 tabcols;
-    u32 pwsh, phsh, bwsh, bhsh;
-    u32 pwmask, phmask, bwmask, bhmask;
-    const u16 *off;
-} gs_geom;
 
 static u32 gs_log2(u32 v) {
     u32 n = 0;
@@ -549,14 +545,6 @@ static u32 vram_get(u32 base, u32 bw, u32 x, u32 y, u32 psm) {
     }
 }
 
-static u32 vram_watch;
-static int vram_watch_ready;
-static void vram_watch_init(void) {
-    const char *e = getenv("PS2_WATCH_VRAM");
-    vram_watch = e ? (u32)strtoul(e, NULL, 0) : 0xFFFFFFFFu;
-    vram_watch_ready = 1;
-}
-
 static void vram_store_b(u32 off, u64 bit, u32 psm, u32 bits, u32 v);
 static void vram_store(u32 off, u64 bit, u32 psm, u32 v) {
     vram_store_b(off, bit, psm, psm_bits(psm), v);
@@ -601,10 +589,7 @@ static void vram_store_b(u32 off, u64 bit, u32 psm, u32 bits, u32 v) {
 static void vram_put(u32 base, u32 bw, u32 x, u32 y, u32 psm, u32 v) {
     u64 bit = vram_bit(base, bw, x, y, psm);
     u32 off = (u32)(bit >> 3);
-    if (!vram_watch_ready) vram_watch_init();
-    if (off == vram_watch)
-        ps2_log("watch: frame %llu  write %08X psm=%u via base=%u bw=%u (%u,%u)",
-                (unsigned long long)ps2_gs_frame_count, v, psm, base, bw, x, y);
+    ps2_diag_vram_write(ps2_gs_frame_count, off, v, psm, base, bw, x, y);
     vram_store(off, bit, psm, v);
 }
 
@@ -1398,19 +1383,12 @@ static void trx_begin(void) {
                (u32)((bbc >> 56) & 0x3Full),
                (u32)(rg & 0xFFFull), (u32)((rg >> 32) & 0xFFFull),
                (u32)((pos >> 32) & 0x7FFull), (u32)((pos >> 48) & 0x7FFull));
-    {
-        const char *w = PS2_ENV("PS2_WATCH_VRAM") ? getenv("PS2_WATCH_VRAM") : NULL;
-        if (w) {
-            u32 want = (u32)strtoul(w, NULL, 0);
-            u32 dbp = (u32)((bbc >> 32) & 0x3FFFull) * 256u;
-            if (dbp == want)
-                ps2_log("watch: frame %llu  transfer -> %u  dbw=%u psm=%u %ux%u",
-                        (unsigned long long)ps2_gs_frame_count, dbp,
-                        (u32)((bbc >> 48) & 0x3Full) * 64u,
-                        (u32)((bbc >> 56) & 0x3Full),
-                        (u32)(rg & 0xFFFull), (u32)((rg >> 32) & 0xFFFull));
-        }
-    }
+    if (ps2_diag_vram_watching())
+        ps2_diag_vram_transfer(ps2_gs_frame_count,
+                               (u32)((bbc >> 32) & 0x3FFFull) * 256u,
+                               (u32)((bbc >> 48) & 0x3Full) * 64u,
+                               (u32)((bbc >> 56) & 0x3Full),
+                               (u32)(rg & 0xFFFull), (u32)((rg >> 32) & 0xFFFull));
     if (PS2_ENV("PS2_TRACE_TRX")) {
         static int shot;
         if (!shot && (u32)((bbc >> 56) & 0x3Full) == PSM_T4) {
@@ -1461,7 +1439,7 @@ static void trx_local(void) {
     if (!gs_vram || !w || !h) return;
     gs_vram_epoch++;
     {   static int shown = -1;
-        if (shown < 0) shown = getenv("PS2_RN_TEX_LOG_COPY") ? 0 : 1000;
+        if (shown < 0) shown = PS2_DEVENV("PS2_RN_TEX_LOG_COPY") ? 0 : 1000;
         if (shown < 40) {
             shown++;
             ps2_log("rn-tex: local copy %u (w%u psm%u) %u,%u -> %u (w%u psm%u) %u,%u %ux%u",
@@ -1510,8 +1488,7 @@ static void trx_data_inner(u64 qw) {
         const u32 xend = trx_sax + rrw;
         u32 sh, msk, i = 0;
         int watch, traced;
-        if (!vram_watch_ready) vram_watch_init();
-        watch = vram_watch != 0xFFFFFFFFu;
+        watch = ps2_diag_vram_watching();
         traced = watch || PS2_ENV("PS2_TRACE_MPEG");
         switch (n) {
         case 2:  sh = 32; msk = 0xFFFFFFFFu; break;
@@ -1536,10 +1513,9 @@ static void trx_data_inner(u64 qw) {
                     u64 bit = blkbit + off_row[xb + k];
                     u32 px = (u32)((qw >> ((i + k) * sh)) & msk);
                     u32 off = (u32)(bit >> 3);
-                    if (watch && off == vram_watch)
-                        ps2_log("watch: frame %llu  write %08X psm=%u via base=%u "
-                                "(%u,%u)", (unsigned long long)ps2_gs_frame_count,
-                                px, dpsm, dbp, trx_x + k, trx_y);
+                    if (watch)
+                        ps2_diag_vram_write(ps2_gs_frame_count, off, px, dpsm,
+                                            dbp, 0, trx_x + k, trx_y);
                     vram_store_b(off, bit, dpsm, bits, px);
                     trx_sum = (trx_sum ^ px) * 16777619u;
                 }
@@ -1744,6 +1720,7 @@ void ps2_gs_tex_cache_report(void) {
             tot ? 100.0 * (double)texcache_hits / (double)tot : 0.0,
             texcache_misses > texcache_hits
             ? "  <-- decoding more often than reusing" : "");
+    ps2_texskip_report();
     if (fs_memo_hits + fs_memo_misses)
         ps2_log("GS draw state: worked out %llu times, reused unchanged %llu times "
                 "(%.1f%%)", (unsigned long long)fs_memo_misses,
@@ -1895,7 +1872,7 @@ void ps2_gs_texovl_report(void) {
 static int tex_nocache(void) {
     static int nocache = -1;
     if (nocache < 0) {
-        const char *e = getenv("PS2_TEX_NOCACHE");
+        const char *e = PS2_DEVENV("PS2_TEX_NOCACHE");
         nocache = (e && *e && *e != '0') ? 1 : 0;
         if (nocache) ps2_log("GS: texture cache disabled (PS2_TEX_NOCACHE)");
     }
@@ -1984,6 +1961,405 @@ static void tex_extent(u64 t0, u32 lod, u32 *tbp_io, u32 *tbw_io, u32 *tw_io,
     *tbp_io = tbp; *tbw_io = tbw; *tw_io = tw; *th_io = th;
 }
 
+/* PCSX2's name for the current texture, then the file replacing it.
+ *
+ * Two kinds of name are looked up.  A whole texture: its level 0, and when the
+ * game uses mipmaps, first all its levels hashed together as one.  A CLAMP
+ * region (used for terrain, 64x64 tiles in a streamed 512x512 page): level 0 of
+ * the region only, always as decoded rows, even where the game uses mipmaps.
+ * Both rules were found by matching names against a pack.
+ * CLAMP REGION_REPEAT, fixed mip levels and non-indexed formats other than
+ * CT32 are not handled.
+ *
+ * A 64x64 8-bit region is also looked up by the second scheme: a hash of those
+ * 4096 index bytes alone (see ps2_texrep_lookup_terrain).
+ *
+ * Hashing reads the texture, so answers are kept until video memory under any
+ * hashed level or under the palette is written. */
+static int psm_is_indexed(u32 psm);
+#define TEXREP_MEMO_N 4096u
+#define TEXREP_LEVELS 7u
+
+typedef struct {
+    int id;                        /* the replacement, or -1 */
+    u32 full_w, full_h;            /* the size its file stands for */
+    u32 x, y;                      /* a region's corner in the texture */
+    u64 tex_hash, clut_hash;
+    s32 seen[3];                   /* rows of the seen-texture index, or -1 */
+} texrep_hit;
+
+static struct {
+    u64 t0, texclut, clampkey, mip1, mip2;
+    u32 mxl, seq, epoch, clo, chi, nlv;
+    struct { u32 tbp, tbw, lo, hi; } lv[TEXREP_LEVELS];
+    texrep_hit hit;
+    u64 fingerprint;               /* of a region's raw bytes and palette, or 0 */
+    int used;
+} texrep_memo[TEXREP_MEMO_N];
+
+/* For the report: names worked out (not answered from the memo), stale answers
+ * kept because the bytes had not changed, and the time both took. */
+static struct { u64 computed, regions, kept, ns; } st_naming;
+
+/* The game keeps writing the pages a ground tile and its palette lie in, mostly
+ * with what is not part of them.  Hashing the tile's raw 256-byte blocks and
+ * the palette is far cheaper than naming it again.  0 if the window is not made
+ * of whole blocks. */
+static u64 texrep_fingerprint(u32 tbp, u32 tbw, u32 psm, u32 x0, u32 y0,
+                              u32 w, u32 h, u32 entries) {
+    static u8 raw[64u * 256u + 1024u];
+    gs_geom g;
+    size_t n = 0;
+    if (psm != PSM_T8 && psm != PSM_T4) return 0;
+    gs_psm_geom(psm, &g);
+    if (x0 % g.bw || y0 % g.bh || w % g.bw || h % g.bh
+        || (w / g.bw) * (h / g.bh) > 64u)
+        return 0;
+    u32 ppr = tbw / g.pw;
+    if (!ppr) ppr = 1;
+    for (u32 y = y0; y < y0 + h; y += g.bh)
+        for (u32 x = x0; x < x0 + w; x += g.bw) {
+            u32 page = (y / g.ph) * ppr + x / g.pw;
+            u32 block = g.tab[((y % g.ph) / g.bh) * g.tabcols
+                              + (x % g.pw) / g.bw];
+            u64 at = (u64)tbp + (u64)page * 8192u + (u64)block * 256u;
+            if (at + 256u > GS_VRAM_SIZE) return 0;
+            memcpy(raw + n, gs_vram + at, 256u);
+            n += 256u;
+        }
+    for (u32 e = 0; e < entries; e++, n += 4u) {
+        u32 c = clut_entry(e);
+        memcpy(raw + n, &c, 4u);
+    }
+    u64 f = ps2_texrep_hash(raw, n);
+    return f ? f : 1u;
+}
+
+/* Appends the w x h texels at x0,y0 of one level to buf, as PCSX2 hashes
+ * them: for a whole texture in a format that fills whole blocks, the raw, still
+ * swizzled 256-byte blocks; otherwise (`rows`, or a tiny texture) decoded rows,
+ * a byte per texel if indexed, else four.  Returns the new length, or 0. */
+static size_t texrep_gather(u32 tbp, u32 tbw, u32 psm, int rows, u32 x0, u32 y0,
+                            u32 w, u32 h, u8 *buf, size_t n) {
+    gs_geom g;
+    gs_psm_geom(psm, &g);
+    if (!rows && (psm == PSM_T8 || psm == PSM_T4 || psm == 0u)
+        && w >= g.bw && h >= g.bh && !(w % g.bw) && !(h % g.bh)) {
+        u32 ppr = tbw / g.pw;
+        if (!ppr) ppr = 1;
+        for (u32 y = 0; y < h; y += g.bh)
+            for (u32 x = 0; x < w; x += g.bw) {
+                u32 page = (y / g.ph) * ppr + x / g.pw;
+                u32 block = g.tab[((y % g.ph) / g.bh) * g.tabcols
+                                  + (x % g.pw) / g.bw];
+                u64 at = (u64)tbp + (u64)page * 8192u + (u64)block * 256u;
+                if (at + 256u > GS_VRAM_SIZE) return 0;
+                memcpy(buf + n, gs_vram + at, 256u);
+                n += 256u;
+            }
+    } else {
+        int indexed = psm_is_indexed(psm);
+        for (u32 y = 0; y < h; y++)
+            for (u32 x = 0; x < w; x++) {
+                u32 v = vram_get(tbp, tbw, x0 + x, y0 + y, psm);
+                if (indexed) buf[n++] = (u8)v;
+                else { memcpy(buf + n, &v, 4); n += 4; }
+            }
+    }
+    return n;
+}
+
+/* Looks up the file replacing the current texture: with `cl` zero the whole of
+ * it, otherwise the region the CLAMP value `cl` selects.  Returns 0 if there is
+ * none. */
+static int texrep_resolve(u64 t0, u32 lod, u64 cl, texrep_hit *out) {
+    const int region = cl != 0;
+    u32 psm = (u32)((t0 >> 20) & 0x3Full);
+    u32 wl = (u32)((t0 >> 26) & 0xFull), hl = (u32)((t0 >> 30) & 0xFull);
+    u32 w = 1u << wl, h = 1u << hl;
+    u32 x0 = 0, y0 = 0, rw = w, rh = h, name_rw = 0, name_rh = 0;
+    u64 texclut = gs_reg[GS_TEXCLUT], clampkey = 0, mip1 = 0, mip2 = 0;
+    u64 t1 = tex1_reg();
+    u32 mxl = (u32)((t1 >> 2) & 7ull);
+    static u8 *buf;
+    if (lod || (!psm_is_indexed(psm) && psm != 0u) || wl > 10u || hl > 10u
+        || !gs_vram || !ps2_texrep_wanted()
+        || !(ps2_texrep_wants(psm | (wl << 6) | (hl << 10))
+             & (region ? PS2_TEXREP_REGION : PS2_TEXREP_WHOLE)))
+        return 0;
+    if (region || ((t1 >> 6) & 7ull) < 2ull || mxl >= TEXREP_LEVELS) mxl = 0;
+    if (mxl) { mip1 = miptbp1_reg(); mip2 = miptbp2_reg(); }
+    if (region) {
+        u32 wms = (u32)(cl & 3u), wmt = (u32)((cl >> 2) & 3u);
+        u32 mnu = (u32)((cl >> 4) & 1023u), mxu = (u32)((cl >> 14) & 1023u);
+        u32 mnv = (u32)((cl >> 24) & 1023u), mxv = (u32)((cl >> 34) & 1023u);
+        if (wms == 2u) {
+            if (mxu < mnu) return 0;
+            x0 = mnu; rw = name_rw = mxu - mnu + 1u;
+        }
+        if (wmt == 2u) {
+            if (mxv < mnv) return 0;
+            y0 = mnv; rh = name_rh = mxv - mnv + 1u;
+        }
+        if ((!name_rw && !name_rh) || rw > 1024u || rh > 1024u
+            || !ps2_texrep_wants_region(psm | (wl << 6) | (hl << 10),
+                                        name_rw, name_rh))
+            return 0;
+        clampkey = 1ull | ((u64)name_rw << 1) | ((u64)name_rh << 12)
+                   | ((u64)x0 << 23) | ((u64)y0 << 34);
+    }
+    u32 slot = (u32)(((t0 ^ (texclut << 7) ^ (clampkey * 0xC2B2AE3D27D4EB4Full))
+                      * 0x9E3779B97F4A7C15ull) >> 52) & (TEXREP_MEMO_N - 1u);
+    if (texrep_memo[slot].used && texrep_memo[slot].t0 == t0
+        && texrep_memo[slot].texclut == texclut
+        && texrep_memo[slot].clampkey == clampkey
+        && texrep_memo[slot].mxl == mxl && texrep_memo[slot].mip1 == mip1
+        && texrep_memo[slot].mip2 == mip2) {
+        if (texrep_memo[slot].seq != gs_validation_seq) {
+            u32 e = gs_range_epoch(texrep_memo[slot].clo, texrep_memo[slot].chi);
+            for (u32 i = 0; i < texrep_memo[slot].nlv; i++) {
+                u32 c = gs_content_epoch(texrep_memo[slot].lv[i].tbp,
+                                         texrep_memo[slot].lv[i].tbw,
+                                         texrep_memo[slot].lv[i].lo,
+                                         texrep_memo[slot].lv[i].hi);
+                if (c > e) e = c;
+            }
+            if (e > texrep_memo[slot].epoch) {
+                const u64 began = SDL_GetTicksNS();
+                u32 tbw = texrep_memo[slot].lv[0].tbw;
+                int same = texrep_memo[slot].fingerprint
+                    && texrep_fingerprint(texrep_memo[slot].lv[0].tbp, tbw, psm,
+                           x0, y0, rw, rh, psm == PSM_T8 ? 256u : 16u)
+                       == texrep_memo[slot].fingerprint;
+                st_naming.ns += SDL_GetTicksNS() - began;
+                if (!same) goto compute;
+                st_naming.kept++;
+                texrep_memo[slot].epoch = e;
+            }
+            texrep_memo[slot].seq = gs_validation_seq;
+        }
+        *out = texrep_memo[slot].hit;
+        for (int k = 0; k < 3; k++) ps2_texseen_bump(out->seen[k]);
+        return out->id >= 0;
+    }
+compute:
+    texrep_memo[slot].used = 0;
+    const u64 began = SDL_GetTicksNS();
+    /* Level 0 and the chain: at most 4/3 of 1024 x 1024 x 4 bytes. */
+    if (!buf) buf = (u8 *)malloc((size_t)6u << 20);
+    if (!buf) return 0;
+    {
+        ps2_texrep_name name;
+        texrep_hit hit = { 0 };
+        u32 cbp = (u32)((t0 >> 37) & 0x3FFFull) * 256u;
+        u32 nlv = 0, epoch = gs_range_epoch(cbp, cbp + GS_PAGE_BYTES);
+        size_t n = 0, n0 = 0;
+        int indexed = psm_is_indexed(psm);
+        hit.id = -1;
+        hit.seen[0] = hit.seen[1] = hit.seen[2] = -1;
+        for (u32 lv = 0; lv <= mxl; lv++) {
+            u32 tbp = (u32)(t0 & 0x3FFFull) * 256u;
+            u32 tbw = (u32)((t0 >> 14) & 0x3Full) * 64u;
+            u32 lw = w, lh = h;
+            gs_geom g;
+            if (!tbw) tbw = w;
+            gs_mip_level(lv, psm, &tbp, &tbw, &lw, &lh);
+            if (!tbw) tbw = 64u;
+            u32 pw = region ? rw : lw, ph = region ? rh : lh;
+            if (!pw) pw = 1u;
+            if (!ph) ph = 1u;
+            n = texrep_gather(tbp, tbw, psm, region, x0 >> lv, y0 >> lv,
+                              pw, ph, buf, n);
+            if (!n) return 0;
+            if (!lv) n0 = n;
+            gs_psm_geom(psm, &g);
+            u32 span_w = x0 + pw, span_h = y0 + ph;
+            if (span_w > tbw) span_w = tbw;
+            texrep_memo[slot].lv[nlv].tbp = tbp;
+            texrep_memo[slot].lv[nlv].tbw = tbw;
+            /* From the page of the window's first texel: a ground tile lies in
+             * one page, so tiles arriving elsewhere in the 512x512 page leave
+             * its answer standing. */
+            texrep_memo[slot].lv[nlv].lo = tbp
+                + (gs_page_span(&g, tbw, x0 >> lv, y0 >> lv) - 1u) * GS_PAGE_BYTES;
+            texrep_memo[slot].lv[nlv].hi = tbp
+                + gs_page_span(&g, tbw, span_w - 1u, span_h - 1u) * GS_PAGE_BYTES;
+            {   u32 c = gs_content_epoch(tbp, tbw, texrep_memo[slot].lv[nlv].lo,
+                                         texrep_memo[slot].lv[nlv].hi);
+                if (c > epoch) epoch = c;
+            }
+            nlv++;
+        }
+        name.has_clut = indexed;
+        name.clut_hash = 0;
+        if (indexed) {
+            u32 clut[256];
+            u32 entries = psm == PSM_T8 || psm == PSM_T8H ? 256u : 16u;
+            for (u32 e = 0; e < entries; e++) clut[e] = clut_entry(e);
+            name.clut_hash = ps2_texrep_hash(clut, (size_t)entries * 4u);
+        }
+        name.bits = psm | (wl << 6) | (hl << 10);
+        name.region_w = name_rw;
+        name.region_h = name_rh;
+        hit.full_w = region ? rw : w;
+        hit.full_h = region ? rh : h;
+        hit.x = x0;
+        hit.y = y0;
+        hit.clut_hash = name.clut_hash;
+        for (int pass = 0; pass < (mxl ? 2 : 1) && hit.id < 0; pass++) {
+            name.tex_hash = ps2_texrep_hash(buf, pass || !mxl ? n0 : n);
+            hit.id = ps2_texrep_lookup(&name, hit.full_w, hit.full_h, &hit.seen[pass]);
+            hit.tex_hash = name.tex_hash;
+        }
+        if (region && psm == PSM_T8 && name_rw == 64u && name_rh == 64u
+            && n0 == 4096u && ps2_texrep_has_terrain()) {
+            int tile = ps2_texrep_lookup_terrain(buf, &hit.seen[2]);
+            hit.id = ps2_texrep_prefer(hit.id, tile);
+        }
+        texrep_memo[slot].used = 1;
+        texrep_memo[slot].t0 = t0;
+        texrep_memo[slot].texclut = texclut;
+        texrep_memo[slot].clampkey = clampkey;
+        texrep_memo[slot].mxl = mxl;
+        texrep_memo[slot].mip1 = mip1;
+        texrep_memo[slot].mip2 = mip2;
+        texrep_memo[slot].clo = cbp;
+        texrep_memo[slot].chi = cbp + GS_PAGE_BYTES;
+        texrep_memo[slot].nlv = nlv;
+        texrep_memo[slot].epoch = epoch;
+        texrep_memo[slot].seq = gs_validation_seq;
+        texrep_memo[slot].hit = hit;
+        texrep_memo[slot].fingerprint = region
+            ? texrep_fingerprint(texrep_memo[slot].lv[0].tbp,
+                                 texrep_memo[slot].lv[0].tbw, psm, x0, y0, rw, rh,
+                                 psm == PSM_T8 ? 256u : 16u)
+            : 0u;
+        st_naming.computed++;
+        st_naming.regions += region != 0;
+        st_naming.ns += SDL_GetTicksNS() - began;
+        *out = hit;
+        return hit.id >= 0;
+    }
+}
+
+/* A region replacement covers part of the decoded page, so the draw gets its
+ * own store entry holding that part (the fallback while the replacement is not
+ * on the GPU), with the replacement beside it.  Entries are keyed by the
+ * name, so a tile keeps its entry however often the page around it changes. */
+static int texrep_bind_window(ps2_vk_state *st, u64 cl) {
+    texrep_hit hit;
+    u32 iw, ih, cw, ch, idx;
+    if (st->tex_index == 0xFFFFFFFFu || st->tex_lod
+        || !texrep_resolve(tex0_reg(), 0u, cl, &hit))
+        return 0;
+    ps2_vk_texture_size(st->tex_index, &iw, &ih);
+    if (hit.x >= iw || hit.y >= ih) return 0;
+    cw = hit.full_w < iw - hit.x ? hit.full_w : iw - hit.x;
+    ch = hit.full_h < ih - hit.y ? hit.full_h : ih - hit.y;
+    /* The key says where the window is, so that the store's reuse of old
+     * versions recycles these entries as ground streams past; the version says
+     * what it holds. */
+    u64 t0 = tex0_reg();
+    u64 key = (3ull << 62) | ((t0 & 0x3FFFull) << 40)
+              | (((t0 >> 20) & 0x3Full) << 32)
+              | ((u64)hit.x << 16) | (u64)hit.y;
+    u32 hash = (u32)(hit.tex_hash >> 32) ^ (u32)hit.tex_hash
+               ^ ((u32)hit.clut_hash * 0x9E3779B1u);
+    idx = ps2_vk_texture_find(key, hash, cw, ch);
+    if (idx == 0xFFFFFFFFu) {
+        static u8 *crop;
+        const u8 *px = ps2_vk_texture_pixels(st->tex_index);
+        if (!crop) crop = (u8 *)malloc((size_t)1024u * 1024u * 4u);
+        if (!crop || !px) return 0;
+        for (u32 r = 0; r < ch; r++)
+            memcpy(crop + (size_t)r * cw * 4u,
+                   px + ((size_t)(hit.y + r) * iw + hit.x) * 4u, (size_t)cw * 4u);
+        idx = ps2_vk_texture(key, hash, crop, cw, ch);
+        if (idx == 0xFFFFFFFFu) return 0;
+    }
+    ps2_vk_texture_replace(idx, ps2_texrep_ref(hit.id, hit.full_w, hit.full_h,
+                                               0, 0, cw, ch, 1, hit.clut_hash));
+    st->tex_index = idx;
+    st->native_region = 1;
+    return 1;
+}
+
+static void texrep_bind_region(ps2_vk_state *st) {
+    if ((st->wms == 2u || st->wmt == 2u) && st->wms != 3u && st->wmt != 3u)
+        texrep_bind_window(st, clamp_reg());
+}
+
+/* Ground near the camera is drawn with the whole 512x512 terrain page bound,
+ * so no CLAMP region says which 64x64 tile it uses.  Where all of a triangle's
+ * texture coordinates fall within one tile of the page, bind that tile as if
+ * the game had clamped to it.  PS2_TEXREP_NEAR=0 turns this off. */
+static struct { u64 page, one_cell, bound; } st_near;
+
+static void texrep_ground_triangle(ps2_vk_state *st, const ps2_vk_vertex *v) {
+    static int on = -1;
+    if (on < 0) {
+        const char *e = PS2_DEVENV("PS2_TEXREP_NEAR");
+        on = !(e && *e == '0');
+    }
+    if (!on || !st->tme || st->tex_rt || st->native_region || st->fst
+        || st->tex_lod || st->wms == 3u || st->wmt == 3u
+        || st->tex_w != 512.0f || st->tex_h != 512.0f)
+        return;
+    u64 t0 = tex0_reg();
+    /* The terrain page: 8-bit, 512x512, drawn with mipmaps. */
+    if (((t0 >> 20) & 0x3Full) != PSM_T8 || ((t0 >> 26) & 0xFFull) != 0x99ull
+        || !((tex1_reg() >> 2) & 7ull) || !ps2_texrep_has_terrain())
+        return;
+    float lo_u = 1e9f, lo_v = 1e9f, hi_u = -1e9f, hi_v = -1e9f;
+    for (int i = 0; i < 3; i++) {
+        if (!(v[i].q > 1e-9f)) return;
+        float u = v[i].s / v[i].q * st->tex_w, w = v[i].t / v[i].q * st->tex_h;
+        if (u < lo_u) lo_u = u;
+        if (u > hi_u) hi_u = u;
+        if (w < lo_v) lo_v = w;
+        if (w > hi_v) hi_v = w;
+    }
+    st_near.page++;
+    /* A twentieth of a texel of slack for rounding at the tile's edges. */
+    if (!(lo_u >= -0.05f && lo_v >= -0.05f && hi_u <= 512.05f && hi_v <= 512.05f))
+        return;
+    int cu = (int)((lo_u + 0.05f) / 64.0f), cv = (int)((lo_v + 0.05f) / 64.0f);
+    if (cu > 7 || cv > 7 || hi_u > (float)(cu + 1) * 64.0f + 0.05f
+        || hi_v > (float)(cv + 1) * 64.0f + 0.05f)
+        return;
+    u32 x = (u32)cu * 64u, y = (u32)cv * 64u;
+    if ((st->wms == 2u && (st->minu > x || st->maxu < x + 63u))
+        || (st->wmt == 2u && (st->minv > y || st->maxv < y + 63u)))
+        return;
+    st_near.one_cell++;
+    u64 cl = 2ull | (2ull << 2) | ((u64)x << 4) | ((u64)(x + 63u) << 14)
+             | ((u64)y << 24) | ((u64)(y + 63u) << 34);
+    ps2_vk_state tile = *st;
+    tile.wms = tile.wmt = 2u;
+    tile.minu = x;
+    tile.maxu = x + 63u;
+    tile.minv = y;
+    tile.maxv = y + 63u;
+    if (texrep_bind_window(&tile, cl)) {
+        *st = tile;
+        st_near.bound++;
+    }
+}
+
+void ps2_gs_ground_report(void) {
+    if (st_naming.computed)
+        ps2_log("texrep: %llu texture names worked out on the GS thread (%llu of "
+                "them regions), %llu stale answers kept after a content check; "
+                "%.0f ms in all", (unsigned long long)st_naming.computed,
+                (unsigned long long)st_naming.regions,
+                (unsigned long long)st_naming.kept, (double)st_naming.ns / 1e6);
+    if (st_near.page)
+        ps2_log("texrep: whole-page ground triangles %llu, within one tile %llu, "
+                "given a tile replacement %llu", (unsigned long long)st_near.page,
+                (unsigned long long)st_near.one_cell,
+                (unsigned long long)st_near.bound);
+}
+
 static u32 current_texture_inner(float *out_w, float *out_h);
 static u32 current_texture(float *out_w, float *out_h) {
     u32 r;
@@ -2009,31 +2385,11 @@ static int texture_peek(float *out_w, float *out_h, u32 *idx, u32 *dw, u32 *dh) 
     *dh = th;
     return 0;
 }
-static u32 current_texture_inner(float *out_w, float *out_h) {
-    u64 t0 = tex0_reg();
-    u32 tbp = (u32)(t0 & 0x3FFFull) * 256u;
-    u32 tbw = (u32)((t0 >> 14) & 0x3Full) * 64u;
-    u32 psm = (u32)((t0 >> 20) & 0x3Full);
-    u32 tw = 1u << ((t0 >> 26) & 0xFull);
-    u32 th = 1u << ((t0 >> 30) & 0xFull);
-    u32 lod = gs_tex_lod();
-    u32 need, hash = 2166136261u, y, x;
-    u64 key, clut = gs_reg[GS_TEXCLUT];
-    if (!gs_vram) return 0xFFFFFFFFu;
-    if (!tex_nocache()) {
-        u32 idx;
-        if (texcache_find(t0, clut, lod, &idx, out_w, out_h)) return idx;
-    }
-    texcache_misses++;
-    tex_extent(t0, lod, &tbp, &tbw, &tw, &th, out_w, out_h);
-    texovl_note(tbp, psm, tbw, tw, th);
-    need = tw * th * 4u;
-    if (need > tex_scratch_cap) {
-        u8 *n = (u8 *)realloc(tex_scratch, need);
-        if (!n) return 0xFFFFFFFFu;
-        tex_scratch = n;
-        tex_scratch_cap = need;
-    }
+/* Reads the texture's texels from GS memory into tex_scratch as RGBA, and
+ * returns the hash of what was read, continuing from `hash`. */
+static u32 texture_decode(u64 t0, u64 clut, u32 lod, u32 tbp, u32 tbw, u32 psm,
+                          u32 tw, u32 th, ps2_texskip_decode *skip, u32 hash) {
+    u32 y, x;
     {
         gs_geom g;
         u32 ppr, indexed = (psm == PSM_T8 || psm == PSM_T4 || psm == PSM_T8H
@@ -2061,7 +2417,21 @@ static u32 current_texture_inner(float *out_w, float *out_h) {
         const int redirect = gs_shadow_build(
             tbp, tbw, tbp,
             tbp + gs_page_span(&g, tbw, tw - 1u, th - 1u) * GS_PAGE_BYTES);
-        for (y = 0; y < th; y++) {
+        if (skip->mode) {
+            const ps2_texskip_input in = {
+                .psm = psm, .tbp = tbp, .tbw = tbw, .tw = tw, .th = th, .g = &g,
+                .pal = indexed ? pal : NULL, .texa = gs_reg[GS_TEXA],
+                .vram = gs_vram, .vram_size = GS_VRAM_SIZE,
+                .page_base = redirect ? gs_pagebase : NULL,
+                .pages = GS_VRAM_PAGES };
+            if (ps2_texskip_lookup(skip, &in, t0, clut, lod)) {
+                texrep_hit r;
+                ps2_texskip_take(skip, texrep_resolve(t0, lod, 0u, &r)
+                    && ps2_texrep_same_size(r.id, r.full_w, r.full_h));
+            }
+            ps2_texskip_loop_begin(skip);
+        }
+        for (y = 0; y < (skip->skipped ? 0u : th); y++) {
             u8 *row = tex_scratch + (size_t)y * tw * 4u;
             const u32 page_row = (y >> g.phsh) * ppr;
             const u8 *blk_row = g.tab + (size_t)((y & g.phmask) >> g.bhsh)
@@ -2176,22 +2546,11 @@ static u32 current_texture_inner(float *out_w, float *out_h) {
             }
         }
     }
-    key = ((u64)tbp << 32) | ((u64)psm << 24) | ((u64)tw << 12) | th;
-    {
-        const char *w = PS2_ENV("PS2_WATCH_VRAM") ? getenv("PS2_WATCH_VRAM") : NULL;
-        if (w) {
-            u32 want = (u32)strtoul(w, NULL, 0);
-            u32 cbp = (u32)((t0 >> 37) & 0x3FFFull) * 256u;
-            if (cbp == want) {
-                u32 w0;
-                memcpy(&w0, gs_vram + cbp, 4);
-                ps2_log("watch: frame %llu  decode tbp=%u psm=%u %ux%u "
-                        "reads clut @%u = %08X",
-                        (unsigned long long)ps2_gs_frame_count, tbp, psm,
-                        tw, th, cbp, w0);
-            }
-        }
-    }
+    return hash;
+}
+
+/* Developer build: counts the texture in the census (ps2_diag_armed). */
+static void tex_diag_census(u64 t0, u32 tbp, u32 tbw, u32 psm, u32 tw, u32 th) {
     if (ps2_diag_armed) {
         unsigned i;
         u32 amax = 0, nz = 0;
@@ -2250,6 +2609,10 @@ static u32 current_texture_inner(float *out_w, float *out_h) {
             if (amax > texc[i].amax_max) texc[i].amax_max = amax;
         }
     }
+}
+
+/* With --verbose: describes the first few textures decoded. */
+static void tex_log_first(u64 t0, u32 tbp, u32 tbw, u32 psm, u32 tw, u32 th) {
     if (ps2_verbose) {
         static u32 reported;
         if (reported < 8) {
@@ -2291,6 +2654,10 @@ static u32 current_texture_inner(float *out_w, float *out_h) {
             reported++;
         }
     }
+}
+
+/* PS2_DUMP_TEX: writes the decoded texture as a PPM and a PGM. */
+static void tex_dump_ppm(u64 t0, u32 tbp, u32 tbw, u32 psm, u32 tw, u32 th) {
     if (ps2_diag_armed && PS2_ENV("PS2_DUMP_TEX")) {
         static u64 dumped[256];
         static unsigned ndumped;
@@ -2299,7 +2666,7 @@ static u32 current_texture_inner(float *out_w, float *out_h) {
         static int nth = -1;
         static u32 seen[256];
         if (nth < 0) {
-            const char *e = getenv("PS2_DUMP_TEX_NTH");
+            const char *e = PS2_DEVENV("PS2_DUMP_TEX_NTH");
             nth = e ? (int)strtol(e, NULL, 0) : 1;
             if (nth < 1) nth = 1;
         }
@@ -2337,39 +2704,107 @@ static u32 current_texture_inner(float *out_w, float *out_h) {
             }
         }
     }
+}
+
+/* Enters a decoded texture in the lookup cache, replacing the oldest entry. */
+static void texcache_store(u64 t0, u64 clut, u32 lod, u32 tbp, u32 tbw, u32 psm,
+                           u32 tw, u32 th, u32 idx, u64 key, u32 hash,
+                           float out_w, float out_h) {
+    u32 slot = texcache_next++ % TEXCACHE_N;
+    gs_geom g;
+    u32 cbp = (u32)((t0 >> 37) & 0x3FFFull) * 256u;
+    gs_psm_geom(psm, &g);
+    if (texcache[slot].used) {
+        u32 old_bucket = texcache_bucket(texcache[slot].t0,
+            texcache[slot].clut, texcache[slot].lod);
+        texmembers[old_bucket][slot / 64u] &= ~((u64)1 << (slot & 63u));
+    }
+    texmembers[texcache_bucket(t0, clut, lod)][slot / 64u] |= (u64)1 << (slot & 63u);
+    texcache[slot].used = 1;
+    texcache[slot].t0 = t0;
+    texcache[slot].clut = clut;
+    texcache[slot].lod = lod;
+    texcache[slot].tlo = tbp;
+    texcache[slot].tbw = tbw;
+    texcache[slot].thi = tbp + gs_page_span(&g, tbw, tw - 1u, th - 1u)
+                             * GS_PAGE_BYTES;
+    texcache[slot].clo = cbp;
+    texcache[slot].chi = cbp + GS_PAGE_BYTES;
+    { u32 e = gs_content_epoch(tbp, tbw, texcache[slot].tlo,
+                               texcache[slot].thi);
+      u32 c = gs_range_epoch(texcache[slot].clo, texcache[slot].chi);
+      texcache[slot].epoch = c > e ? c : e; }
+    texcache[slot].index = idx;
+    texcache[slot].skey = key;
+    texcache[slot].shash = hash;
+    texcache[slot].checked_seq = gs_validation_seq;
+    texcache[slot].w = out_w;
+    texcache[slot].h = out_h;
+    texidx[texcache_bucket(t0, clut, lod)] = (u16)(slot + 1u);
+}
+
+static u32 current_texture_inner(float *out_w, float *out_h) {
+    u64 t0 = tex0_reg();
+    u32 tbp = (u32)(t0 & 0x3FFFull) * 256u;
+    u32 tbw = (u32)((t0 >> 14) & 0x3Full) * 64u;
+    u32 psm = (u32)((t0 >> 20) & 0x3Full);
+    u32 tw = 1u << ((t0 >> 26) & 0xFull);
+    u32 th = 1u << ((t0 >> 30) & 0xFull);
+    u32 lod = gs_tex_lod();
+    u32 need, hash = 2166136261u;
+    u64 key, clut = gs_reg[GS_TEXCLUT];
+    if (!gs_vram) return 0xFFFFFFFFu;
+    if (!tex_nocache()) {
+        u32 idx;
+        if (texcache_find(t0, clut, lod, &idx, out_w, out_h)) return idx;
+    }
+    texcache_misses++;
+    ps2_texskip_decode skip = { 0 };
+    /* The diagnostics below read the decoded pixels, so they get every one. */
+    skip.mode = ps2_diag_armed || ps2_verbose || tex_nocache()
+                || ps2_diag_vram_watching() ? PS2_TEXSKIP_OFF
+                                             : ps2_texskip_mode();
+    tex_extent(t0, lod, &tbp, &tbw, &tw, &th, out_w, out_h);
+    texovl_note(tbp, psm, tbw, tw, th);
+    need = tw * th * 4u;
+    if (need > tex_scratch_cap) {
+        u8 *n = (u8 *)realloc(tex_scratch, need);
+        if (!n) return 0xFFFFFFFFu;
+        tex_scratch = n;
+        tex_scratch_cap = need;
+    }
+    hash = texture_decode(t0, clut, lod, tbp, tbw, psm, tw, th, &skip, hash);
+    if (skip.mode) ps2_texskip_loop_end(&skip);
+    key = ((u64)tbp << 32) | ((u64)psm << 24) | ((u64)tw << 12) | th;
+    if (ps2_diag_vram_watching())
+        ps2_diag_vram_clut(ps2_gs_frame_count, gs_vram, tbp, psm, tw, th,
+                           (u32)((t0 >> 37) & 0x3FFFull) * 256u);
+    tex_diag_census(t0, tbp, tbw, psm, tw, th);
+    tex_log_first(t0, tbp, tbw, psm, tw, th);
+    tex_dump_ppm(t0, tbp, tbw, psm, tw, th);
+    texrep_hit rep;
+    int has_rep = texrep_resolve(t0, lod, 0u, &rep);
+    int rep_same = has_rep && ps2_texrep_same_size(rep.id, rep.full_w, rep.full_h);
+    /* Different pixels, different version: the tag names the file used, so
+     * the store takes the new pixels after a pack swap or an edit. */
+    if (rep_same)
+        hash ^= ps2_texrep_apply_same(rep.id, rep.full_w, rep.full_h,
+                                      tex_scratch, tw, th);
+    ps2_texskip_compare(&skip, tex_scratch, need, key, hash, rep_same);
     {
-        u32 idx = ps2_vk_texture(key, hash, tex_scratch, tw, th);
-        u32 slot = texcache_next++ % TEXCACHE_N;
-        gs_geom g;
-        u32 cbp = (u32)((t0 >> 37) & 0x3FFFull) * 256u;
-        gs_psm_geom(psm, &g);
-        if (texcache[slot].used) {
-            u32 old_bucket = texcache_bucket(texcache[slot].t0,
-                texcache[slot].clut, texcache[slot].lod);
-            texmembers[old_bucket][slot / 64u] &= ~((u64)1 << (slot & 63u));
+        u32 idx;
+        if (skip.skipped) {
+            ps2_texskip_held(&skip, &idx, &hash);
+            ps2_texdump_offer(key, hash, ps2_vk_texture_pixels(idx), tw, th);
+        } else {
+            idx = ps2_vk_texture(key, hash, tex_scratch, tw, th);
         }
-        texmembers[texcache_bucket(t0, clut, lod)][slot / 64u] |= (u64)1 << (slot & 63u);
-        texcache[slot].used = 1;
-        texcache[slot].t0 = t0;
-        texcache[slot].clut = clut;
-        texcache[slot].lod = lod;
-        texcache[slot].tlo = tbp;
-        texcache[slot].tbw = tbw;
-        texcache[slot].thi = tbp + gs_page_span(&g, tbw, tw - 1u, th - 1u)
-                                 * GS_PAGE_BYTES;
-        texcache[slot].clo = cbp;
-        texcache[slot].chi = cbp + GS_PAGE_BYTES;
-        { u32 e = gs_content_epoch(tbp, tbw, texcache[slot].tlo,
-                                   texcache[slot].thi);
-          u32 c = gs_range_epoch(texcache[slot].clo, texcache[slot].chi);
-          texcache[slot].epoch = c > e ? c : e; }
-        texcache[slot].index = idx;
-        texcache[slot].skey = key;
-        texcache[slot].shash = hash;
-        texcache[slot].checked_seq = gs_validation_seq;
-        texcache[slot].w = *out_w;
-        texcache[slot].h = *out_h;
-        texidx[texcache_bucket(t0, clut, lod)] = (u16)(slot + 1u);
+        ps2_texskip_store(&skip, idx, key, hash, rep_same);
+        ps2_vk_texture_replace(idx, has_rep && !rep_same
+            ? ps2_texrep_ref(rep.id, rep.full_w, rep.full_h, 0, 0, tw, th,
+                             0, rep.clut_hash) : 0u);
+        texcache_store(t0, clut, lod, tbp, tbw, psm, tw, th, idx, key, hash,
+                       *out_w, *out_h);
         return idx;
     }
 }
@@ -2756,8 +3191,52 @@ static u64 gs_fb_colclamp_wrap, gs_fb_pabe, gs_fb_blended;
 static struct { u32 key; u64 n; } gs_cc_eq[64];
 static u32 gs_cc_eq_n;
 
+u64 ps2_gs_priv_read_ordered(u32 addr);
+
+/* The "display order" option: choose the shown buffer from the registers as of
+ * this point in the graphics queue.  Off by default while it is being tested. */
+static int disp_ordered(void) {
+    return ps2_timing(PS2_T_ORDERED);
+}
+
+static u64 disp_priv(u32 addr) {
+    return disp_ordered() ? ps2_gs_priv_read_ordered(addr) : ps2_gs_priv_read(addr);
+}
+
+static u64 stat_disp_fields, stat_disp_stale, stat_disp_switch;
+static u32 disp_bin[80][2];   /* per 500 fields: mismatches, changes */
+
+/* Once per shown field: does the newest value differ from the queue's? */
+static void disp_check(void) {
+    static u64 last;
+    u32 reg = (ps2_gs_priv_read_ordered(0x12000000u) & 2ull) ? 0x12000090u : 0x12000070u;
+    u64 inorder = ps2_gs_priv_read_ordered(reg), newest = ps2_gs_priv_read(reg);
+    stat_disp_fields++;
+    {   u64 bin = (stat_disp_fields - 1) / 500u;
+        if (bin >= 80u) bin = 79u;
+        if ((inorder & 0x1FFull) != (newest & 0x1FFull)) {
+            stat_disp_stale++;
+            disp_bin[bin][0]++;
+        }
+        if (stat_disp_fields > 1 && (inorder & 0x1FFull) != last) {
+            stat_disp_switch++;
+            disp_bin[bin][1]++;
+        }
+    }
+    last = inorder & 0x1FFull;
+}
+
 void ps2_gs_rt_report(void) {
     u32 i;
+    ps2_log("gs: shown buffer: %llu of %llu fields had a newer buffer address written than "
+            "the one for this point in the queue (%llu changes of buffer in order); %s used",
+            (unsigned long long)stat_disp_stale, (unsigned long long)stat_disp_fields,
+            (unsigned long long)stat_disp_switch,
+            disp_ordered() ? "the in-order one was" : "the newest was");
+    for (u32 k = 0; k < 80u; k++)
+        if (disp_bin[k][0] || disp_bin[k][1])
+            ps2_log("gs: shown buffer, fields %u-%u: %u mismatched, %u changes",
+                    k * 500u, k * 500u + 499u, disp_bin[k][0], disp_bin[k][1]);
     char line[256] = {0};
     int n = 0;
     for (i = 0; i < gs_rt_n; i++)
@@ -2875,8 +3354,8 @@ static void fill_state(ps2_vk_state *st) {
     static int memo_on = -1;
     u64 h0, rtd0, rtm0, rtz0;
     if (PS2_UNLIKELY(memo_on < 0)) {
-        const char *e = getenv("PS2_GS_STATE_MEMO");
-        memo_on = !(e && *e == '0') && !getenv("PS2_CLUT_RT");
+        const char *e = PS2_DEVENV("PS2_GS_STATE_MEMO");
+        memo_on = !(e && *e == '0') && !PS2_DEVENV("PS2_CLUT_RT");
         if (!memo_on) ps2_log("GS: draw state worked out for every primitive "
                               "(PS2_GS_STATE_MEMO=0 or PS2_CLUT_RT)");
     }
@@ -2938,7 +3417,7 @@ static void fill_state_compute(ps2_vk_state *st) {
     st->abe = (gs_prim & PRIM_ABE) ? 1 : 0;
     {   static int off = -1;
         if (off < 0) {
-            const char *e = getenv("PS2_NO_COLCLIP");
+            const char *e = PS2_DEVENV("PS2_NO_COLCLIP");
             off = (e && *e && *e != '0') ? 1 : 0;
             if (off) ps2_log("GS: wrapping blends clamp instead (PS2_NO_COLCLIP)");
         }
@@ -2959,7 +3438,7 @@ static void fill_state_compute(ps2_vk_state *st) {
     st->fba = (u32)(gs_reg[ctx_of() ? GS_FBA_2 : GS_FBA_1] & 1ull) ? 1 : 0;
     {   static int off = -1;
         if (off < 0) {
-            const char *e = getenv("PS2_NO_DATE");
+            const char *e = PS2_DEVENV("PS2_NO_DATE");
             off = (e && *e && *e != '0') ? 1 : 0;
             if (off) ps2_log("GS: destination alpha test disabled (PS2_NO_DATE)");
         }
@@ -3035,7 +3514,7 @@ static void fill_state_compute(ps2_vk_state *st) {
             }
             {   static u32 no_rt = 0xFFFFFFFFu;
                 if (no_rt == 0xFFFFFFFFu) {
-                    const char *e = getenv("PS2_NO_RT_TEX");
+                    const char *e = PS2_DEVENV("PS2_NO_RT_TEX");
                     no_rt = (e && *e) ? (u32)strtoul(e, NULL, 0) : 0u;
                     if (no_rt) ps2_log("GS: render-target texture binding "
                                        "refused for %s (PS2_NO_RT_TEX)",
@@ -3062,7 +3541,7 @@ static void fill_state_compute(ps2_vk_state *st) {
             gs_rt_tex_draws++;
         } else {
             {   static int probe = -1;
-                if (probe < 0) probe = getenv("PS2_CLUT_RT") != NULL;
+                if (probe < 0) probe = PS2_DEVENV("PS2_CLUT_RT") != NULL;
                 if (probe) clut_rt_probe(t0, st->rt);
             }
             if (fill_defer_tex) {
@@ -3072,6 +3551,7 @@ static void fill_state_compute(ps2_vk_state *st) {
                               ? idx : GS_TEX_DEFERRED;
             } else {
                 st->tex_index = current_texture(&st->tex_w, &st->tex_h);
+                texrep_bind_region(st);
             }
             if (st->tex_index == 0xFFFFFFFFu) st->tme = 0;
         }
@@ -3079,7 +3559,7 @@ static void fill_state_compute(ps2_vk_state *st) {
     {   static int off = -1;
         int zs;
         if (off < 0) {
-            const char *e = getenv("PS2_NO_ZCOPY");
+            const char *e = PS2_DEVENV("PS2_NO_ZCOPY");
             off = (e && *e && *e != '0') ? 1 : 0;
             if (off) ps2_log("GS: Z copies into depth disabled (PS2_NO_ZCOPY)");
         }
@@ -3455,6 +3935,7 @@ static void vk_triangle(const gs_vtx *a, const gs_vtx *b, const gs_vtx *c) {
     vk_vertex(&v[0], a, iip, c, st.fst, st.tex_lod);
     vk_vertex(&v[1], b, iip, c, st.fst, st.tex_lod);
     vk_vertex(&v[2], c, iip, c, st.fst, st.tex_lod);
+    texrep_ground_triangle(&st, v);
     draw_census(&st, v, 3);
     {
         int claimed = rn_claim_prim(&st, RN_PRIM_TRI, v, 3);
@@ -3505,7 +3986,7 @@ static int uprec_pick(u32 x0, u32 y0, u32 w, u32 h, uprec_sel *p, u32 *hash_out)
     u32 hash;
     if (!bits || csm || !tbw) {
         static int shown = -1;
-        if (shown < 0) shown = getenv("PS2_RN_TEX_VERIFY") ? 0 : 6;
+        if (shown < 0) shown = PS2_DEVENV("PS2_RN_TEX_VERIFY") ? 0 : 6;
         if (shown++ < 6)
             ps2_log("rn-tex: format not decoded from records: psm %u csm %u tbw %u cpsm %u "
                     "(TEX0 %016llX)", psm, csm, tbw, cpsm, (unsigned long long)t0);
@@ -3516,7 +3997,7 @@ static int uprec_pick(u32 x0, u32 y0, u32 w, u32 h, uprec_sel *p, u32 *hash_out)
     if (!r) {
         static int shown = -1;
         st_upfail[UPF_NOREC]++;
-        if (shown < 0) shown = getenv("PS2_RN_TEX_VERIFY") ? 0 : 8;
+        if (shown < 0) shown = PS2_DEVENV("PS2_RN_TEX_VERIFY") ? 0 : 8;
         if (shown < 8) {
             shown++;
             ps2_log("rn-tex: no transfer of tbp %u tbw %u psm %u window %u,%u %ux%u; "
@@ -3614,15 +4095,16 @@ static void native_state_decode(ps2_vk_state *st) {
 void ps2_gs_native_state(ps2_vk_state *st) {
     static int sw = -1, verify = -1;
     if (sw < 0) {
-        const char *e = getenv("PS2_RN_TEX");
+        const char *e = PS2_DEVENV("PS2_RN_TEX");
         sw = !(e && *e == '0');
-        e = getenv("PS2_RN_TEX_VERIFY");
+        e = PS2_DEVENV("PS2_RN_TEX_VERIFY");
         verify = e && *e && *e != '0';
     }
     fill_defer_tex = sw && !verify;
     fill_state(st);
     fill_defer_tex = 0;
-    if (sw && st->tme && !st->tex_rt && st->tex_index != 0xFFFFFFFFu && st->tex_lod == 0u
+    if (sw && st->tme && !st->tex_rt && !st->native_region
+        && st->tex_index != 0xFFFFFFFFu && st->tex_lod == 0u
         && ps2_vk_enabled() && ps2_vk_mesh_material_ok(st)) {
         u32 iw, ih, x0 = 0, y0 = 0, w, h, idx;
         if (st->tex_index == GS_TEX_DEFERRED) { iw = fill_defer_w; ih = fill_defer_h; }
@@ -3679,6 +4161,18 @@ void ps2_gs_native_state(ps2_vk_state *st) {
                 idx = ps2_vk_texture_native(st->tex_index, x0, y0, w, h);
         }
         if (idx != 0xFFFFFFFFu) {
+            texrep_hit rep;
+            u32 ref = 0;
+            if ((x0 || y0 || w < iw || h < ih)
+                && texrep_resolve(tex0_reg(), 0u, clamp_reg(), &rep))
+                ref = ps2_texrep_ref(rep.id, rep.full_w, rep.full_h, 0, 0,
+                                     w < rep.full_w ? w : rep.full_w,
+                                     h < rep.full_h ? h : rep.full_h,
+                                     1, rep.clut_hash);
+            else if (texrep_resolve(tex0_reg(), 0u, 0u, &rep))
+                ref = ps2_texrep_ref(rep.id, rep.full_w, rep.full_h, x0, y0, w, h,
+                                     0, rep.clut_hash);
+            ps2_vk_texture_replace(idx, ref);
             st->tex_index = idx;
             st->native_region = (st->wms == 2u || st->wmt == 2u) ? 1 : 0;
         }
@@ -3884,8 +4378,24 @@ int ps2_gs_present(void) {
     return ps2_gfxq_field();
 }
 
+/* The packs changed (ps2_texrep_poll): every name, decoded texture and
+ * replacement reference kept here may be out of date.  The store's entries
+ * keep the game's own pixels, so dropping these only means decoding again. */
+u64 ps2_kernel_vblank_count(void);
+static void texrep_forget(void) {
+    memset(texrep_memo, 0, sizeof texrep_memo);
+    memset(texcache, 0, sizeof texcache);
+    memset(texmembers, 0, sizeof texmembers);
+    memset(texidx, 0, sizeof texidx);
+    ps2_texskip_reset();
+    ++gs_validation_seq;
+    gs_state_ver++;
+}
+
 int ps2_gs_present_now(void) {
     u64 fb;
+    if (ps2_texrep_poll(ps2_kernel_vblank_count())) texrep_forget();
+    disp_check();
     fb = dispfb_reg();
     u32 dw = ps2_gs_display_width(), dh = ps2_gs_display_height();
     u32 dbx = (u32)((fb >> 32) & 0x7FFull);
@@ -4066,15 +4576,15 @@ void ps2_gs_hwreg_stream(const void *data, u32 qwc) {
 }
 
 static u64 display_reg(void) {
-    u64 pmode = ps2_gs_priv_read(0x12000000u);
-    if (pmode & 2ull) return ps2_gs_priv_read(0x120000A0u);
-    return ps2_gs_priv_read(0x12000080u);
+    u64 pmode = disp_priv(0x12000000u);
+    if (pmode & 2ull) return disp_priv(0x120000A0u);
+    return disp_priv(0x12000080u);
 }
 
 static u64 dispfb_reg(void) {
-    u64 pmode = ps2_gs_priv_read(0x12000000u);
-    if (pmode & 2ull) return ps2_gs_priv_read(0x12000090u);
-    return ps2_gs_priv_read(0x12000070u);
+    u64 pmode = disp_priv(0x12000000u);
+    if (pmode & 2ull) return disp_priv(0x12000090u);
+    return disp_priv(0x12000070u);
 }
 
 u32 ps2_gs_display_width(void) {

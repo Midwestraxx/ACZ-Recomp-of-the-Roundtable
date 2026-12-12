@@ -17,6 +17,9 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     ar = open_disc(args.disc)
+    if ar.flat:
+        raise SystemExit("%s holds a flat (AC Zero) archive; datapack.bin and "
+                         "its member mapping describe AC5's only" % args.disc)
     nm = Names(args.names)
     lines, named, slipped, files = [], 0, [], 0
     for i in range(ar.count):

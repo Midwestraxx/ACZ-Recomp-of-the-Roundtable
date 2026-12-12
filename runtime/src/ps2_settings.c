@@ -1,5 +1,7 @@
 #include "ps2_runtime.h"
 #include "ps2_settings.h"
+#include "ps2_diag.h"
+#include "ps2_game.h"
 #include "ps2_hook.h"
 
 #include <SDL3/SDL.h>
@@ -7,6 +9,7 @@
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -174,11 +177,35 @@ void ps2_settings_defaults(ps2_settings *s) {
     s->contrast = 1.0f;
     s->gamma = 1.0f;
     s->saturation = 1.0f;
+    s->deband = 0;
+    s->graphics_wait = 0;
+    s->frames_ahead = 2;
+    s->graphics_thread = 1;
+    s->keep_skipped = 0;
+    s->ordered_display = 0;
+    s->small_date_copies = 0;
+    s->skip_tex_decode = 0;
+    s->ao_halo_fix = 0;
+    s->ao = 0;
+    s->ao_strength = 0.6f;
+    s->aircraft_shine = 1.0f;
+    s->floor_glints = 1.0f;
+    s->texture_replacements = 1;
+    s->texture_budget_mb = 512;
+    s->texture_max_scale = 4;
+    s->record_seen_textures = 0;
+    s->texture_pack_autoscan = 0;
     s->window_mode = PS2_WIN_WINDOWED;
     s->fullscreen_type = PS2_WIN_BORDERLESS;
     s->window_w = 1280;
     s->window_h = 896;
     s->aspect = PS2_ASPECT_STRETCH;
+    if (PS2_GAME_ACZERO) {
+        /* The game's own screen option starts at 16:9, and Auto presents the
+         * picture in whichever shape that option has. */
+        s->game_169 = 1;
+        s->aspect = PS2_ASPECT_AUTO;
+    }
     s->aspect_custom = 16.0f / 9.0f;
     s->hud_layout = PS2_HUD_CENTERED;
     s->present_mode = PS2_PRESENT_MAILBOX;
@@ -206,11 +233,29 @@ static void sanitize(ps2_settings *s) {
     s->deinterlace = s->deinterlace != 0;
     s->fxaa = s->fxaa != 0;
     s->sharpen = clampf(s->sharpen, 0.0f, 1.0f);
+    s->deband = clampi(s->deband, 0, 2);
+    s->graphics_wait = s->graphics_wait != 0;
+    s->frames_ahead = clampi(s->frames_ahead, 1, 2);
+    s->graphics_thread = s->graphics_thread != 0;
+    s->keep_skipped = s->keep_skipped != 0;
+    s->ordered_display = s->ordered_display != 0;
     s->scale_filter = clampi(s->scale_filter, 0, 2);
     s->brightness = clampf(s->brightness, -0.5f, 0.5f);
     s->contrast = clampf(s->contrast, 0.5f, 1.5f);
     s->gamma = clampf(s->gamma, 0.5f, 2.0f);
     s->saturation = clampf(s->saturation, 0.0f, 2.0f);
+    s->small_date_copies = s->small_date_copies != 0;
+    s->skip_tex_decode = s->skip_tex_decode != 0;
+    s->ao_halo_fix = s->ao_halo_fix != 0;
+    s->ao = clampi(s->ao, 0, 2);
+    s->ao_strength = clampf(s->ao_strength, 0.0f, 1.0f);
+    s->aircraft_shine = clampf(s->aircraft_shine, 1.0f, 3.0f);
+    s->floor_glints = clampf(s->floor_glints, 1.0f, 3.0f);
+    s->texture_replacements = clampi(s->texture_replacements, 0, 1);
+    s->texture_budget_mb = clampi(s->texture_budget_mb, 0, 4096);
+    s->texture_max_scale = clampi(s->texture_max_scale, 1, 4);
+    s->record_seen_textures = clampi(s->record_seen_textures, 0, 1);
+    s->texture_pack_autoscan = clampi(s->texture_pack_autoscan, 0, 1);
     s->window_mode = clampi(s->window_mode, 0, 2);
     if (s->fullscreen_type != PS2_WIN_EXCLUSIVE) s->fullscreen_type = PS2_WIN_BORDERLESS;
     s->window_w = clampi(s->window_w, 320, 16384);
@@ -221,8 +266,10 @@ static void sanitize(ps2_settings *s) {
     s->aspect = clampi(s->aspect, 0, 4);
     s->aspect_custom = clampf(s->aspect_custom, 0.5f, 4.0f);
     s->integer_scale = s->integer_scale != 0;
-    s->widescreen = s->widescreen != 0;
+    s->widescreen = PS2_GAME_AC5 && s->widescreen != 0;
     s->hud_layout = clampi(s->hud_layout, 0, 1);
+    s->game_169 = s->game_169 != 0;
+    s->game_169_declined = s->game_169_declined != 0;
     s->present_mode = clampi(s->present_mode, 0, 3);
     s->fps_limit = clampi(s->fps_limit, 0, 1000);
     s->show_fps = s->show_fps != 0;
@@ -257,12 +304,36 @@ static const cfg_field fields[] = {
     FI("graphics", "anisotropy", anisotropy, "0 off, 2, 4, 8 or 16"),
     FI("graphics", "deinterlace", deinterlace, "1 weave the two fields into whole frames"),
     FI("graphics", "scale_filter", scale_filter, "0 nearest, 1 bilinear, 2 sharp bilinear"),
+    FI("timing", "graphics_wait", graphics_wait, "experimental: 1 the end-of-frame graphics wait really waits"),
+    FI("timing", "frames_ahead", frames_ahead, "fields the graphics thread may run behind: 1 or 2 (usual)"),
+    FI("timing", "graphics_thread", graphics_thread, "1 separate graphics thread (usual); needs a restart"),
+    FI("timing", "keep_skipped_drawing", keep_skipped, "experimental: 1 keeps skipped drawing; much slower under heavy load"),
+    FI("timing", "ordered_display", ordered_display, "experimental: 1 shown buffer chosen in queue order"),
+    FI("trial", "smaller_transparency_copies", small_date_copies, "1 copy only what each see-through draw needs"),
+    FI("trial", "skip_repeated_texture_conversion", skip_tex_decode, "1 do not convert unchanged textures again"),
+    FI("trial", "ao_tree_edge_fix", ao_halo_fix, "1 fewer black edges round trees (with ambient occlusion)"),
+    FI("trial", "jet_replay_fix", jet_replay_fix, "experimental: 1 fix jets jumping in replays (AC Zero)"),
     FI("postfx", "fxaa", fxaa, "1 on"),
     FF("postfx", "sharpen", sharpen, "0..1"),
+    FI("postfx", "deband", deband, "smooth colour steps in skies: 0 off, 1 normal, 2 strong"),
     FF("postfx", "brightness", brightness, "-0.5..0.5"),
     FF("postfx", "contrast", contrast, "0.5..1.5"),
     FF("postfx", "gamma", gamma, "0.5..2.0"),
     FF("postfx", "saturation", saturation, "0..2"),
+    FI("postfx", "ambient_occlusion", ao, "experimental: 0 off, 1 on, 2 shading only"),
+    FF("postfx", "ao_strength", ao_strength, "0..1"),
+    FF("postfx", "aircraft_shine", aircraft_shine, "1 as the game draws it, up to 3"),
+    FF("postfx", "floor_glints", floor_glints, "hangar floor lamps: 1 to 3"),
+    FI("graphics", "texture_replacements", texture_replacements,
+       "1 use the files in texture_replacements"),
+    FI("graphics", "texture_budget_mb", texture_budget_mb,
+       "memory for replacements larger than the original, 0..4096 MB; 0 off"),
+    FI("graphics", "texture_max_scale", texture_max_scale,
+       "shrink larger replacements to this many times the original: 1, 2 or 4"),
+    FI("graphics", "record_seen_textures", record_seen_textures,
+       "1 list every replacement name the game uses in texture_replacements/_index"),
+    FI("graphics", "texture_pack_autoscan", texture_pack_autoscan,
+       "1 look for added, removed or changed pack files every few seconds"),
     FI("display", "window_mode", window_mode, "0 windowed, 1 borderless fullscreen, 2 exclusive fullscreen"),
     FI("display", "fullscreen_type", fullscreen_type, "what F11 enters: 1 borderless, 2 exclusive"),
     FI("display", "window_width", window_w, "windowed size in pixels"),
@@ -275,6 +346,8 @@ static const cfg_field fields[] = {
     FI("display", "integer_scale", integer_scale, "1 whole-number scaling only"),
     FI("display", "widescreen", widescreen, "1 apply the 16:9 game patch"),
     FI("display", "hud_layout", hud_layout, "with widescreen: 0 stretch the HUD with the picture, 1 keep it 4:3 in the centre"),
+    FI("display", "game_starts_16_9", game_169, "AC Zero: 1 the game's own screen option starts at 16:9"),
+    FI("display", "game_16_9_declined", game_169_declined, "set when you pick 4:3 in the game's menu: 1 leave the option alone"),
     FI("display", "present_mode", present_mode, "0 mailbox, 1 vsync (fifo), 2 immediate, 3 adaptive vsync"),
     FI("display", "fps_limit", fps_limit, "0 off"),
     FI("display", "show_fps", show_fps, "1 on"),
@@ -287,6 +360,110 @@ static const cfg_field fields[] = {
     FI("analog", "invert_right", invert[1], "0 none, 1 left/right, 2 up/down, 3 both"),
 };
 
+/* -1: not set by the environment */
+static int timing_env(int which) {
+    static int cached[PS2_T_COUNT], done;
+    if (!done) {
+        const char *w = getenv("PS2_SYNC_WAIT"), *a = getenv("PS2_ASYNC_FIELDS");
+        const char *t = getenv("PS2_ASYNC_GFX"), *k = getenv("PS2_DROP_LISTS");
+        const char *o = getenv("PS2_DISPFB_ORDERED");
+        cached[PS2_T_WAIT] = w && *w ? *w == '1' : -1;
+        cached[PS2_T_AHEAD] = a && atoi(a) >= 1 && atoi(a) <= 8 ? atoi(a) : -1;
+        cached[PS2_T_THREAD] = t && *t ? *t != '0' : -1;
+        cached[PS2_T_KEEP] = k && *k ? *k == '0' : -1;
+        cached[PS2_T_ORDERED] = o && *o ? *o == '1' : -1;
+        __atomic_store_n(&done, 1, __ATOMIC_RELEASE);
+    }
+    return cached[which];
+}
+
+int ps2_timing_forced(int which) { return timing_env(which) >= 0; }
+
+int ps2_timing(int which) {
+    int e = timing_env(which);
+    if (e < 0) e = ps2_diag_timing_override(which);
+    if (e >= 0) return e;
+    switch (which) {
+    case PS2_T_WAIT:    return ps2_cfg.graphics_wait;
+    case PS2_T_AHEAD:   return ps2_cfg.frames_ahead;
+    case PS2_T_THREAD:  return ps2_cfg.graphics_thread;
+    case PS2_T_KEEP:    return ps2_cfg.keep_skipped;
+    default:            return ps2_cfg.ordered_display;
+    }
+}
+
+void ps2_timing_poll(unsigned long long field) {
+    static int last[PS2_T_COUNT], first = 1;
+    int now[PS2_T_COUNT], i, differs = first;
+    ps2_diag_timing_cycle(field);
+    for (i = 0; i < PS2_T_COUNT; i++) {
+        now[i] = ps2_timing(i);
+        if (now[i] != last[i]) differs = 1;
+        last[i] = now[i];
+    }
+    if (!differs) return;
+    first = 0;
+    {   char clock[16];
+        time_t t = time(NULL);
+        strftime(clock, sizeof clock, "%H:%M:%S", localtime(&t));
+        ps2_log("timing: at %s, field %llu: graphics wait %s, frames ahead %d, graphics "
+                "thread setting %s, skipped drawing %s, display order %s", clock, field,
+                now[PS2_T_WAIT] ? "on" : "off", now[PS2_T_AHEAD],
+                now[PS2_T_THREAD] ? "on" : "off", now[PS2_T_KEEP] ? "kept" : "discarded",
+                now[PS2_T_ORDERED] ? "in queue order" : "newest");
+    }
+}
+
+/* -1: not set by the environment */
+static int trial_env(int which) {
+    static int cached[PS2_X_COUNT], done;
+    if (!__atomic_load_n(&done, __ATOMIC_ACQUIRE)) {
+        const char *d = getenv("PS2_DATE_RECT"), *t = getenv("PS2_TEX_SKIP");
+        const char *a = getenv("PS2_AO_HALO_FIX"), *j = getenv("PS2_JET_FIX");
+        cached[PS2_X_DATE] = d && *d ? atoi(d) != 0 : -1;
+        cached[PS2_X_TEXSKIP] = t && *t ? *t != '0' : -1;
+        cached[PS2_X_AOHALO] = a && *a ? atoi(a) != 0 : -1;
+        cached[PS2_X_JETFIX] = j && *j ? atoi(j) != 0 : -1;
+        __atomic_store_n(&done, 1, __ATOMIC_RELEASE);
+    }
+    return cached[which];
+}
+
+int ps2_trial_forced(int which) { return trial_env(which) >= 0; }
+
+int ps2_trial(int which) {
+    int e = trial_env(which);
+    if (e < 0) e = ps2_diag_trial_override(which);
+    if (e >= 0) return e;
+    switch (which) {
+    case PS2_X_DATE:    return ps2_cfg.small_date_copies;
+    case PS2_X_TEXSKIP: return ps2_cfg.skip_tex_decode;
+    case PS2_X_AOHALO:  return ps2_cfg.ao_halo_fix;
+    default:            return ps2_cfg.jet_replay_fix;
+    }
+}
+
+void ps2_trial_poll(unsigned long long field) {
+    static int last[PS2_X_COUNT], first = 1;
+    int now[PS2_X_COUNT], i, differs = first;
+    ps2_diag_trial_cycle(field);
+    for (i = 0; i < PS2_X_COUNT; i++) {
+        now[i] = ps2_trial(i);
+        if (now[i] != last[i]) differs = 1;
+        last[i] = now[i];
+    }
+    if (!differs) return;
+    first = 0;
+    {   char clock[16];
+        time_t t = time(NULL);
+        strftime(clock, sizeof clock, "%H:%M:%S", localtime(&t));
+        ps2_log("trial: at %s, field %llu: smaller transparency copies %s, skip repeated "
+                "texture conversion %s, tree edge fix %s, replay jet fix %s", clock, field,
+                now[PS2_X_DATE] ? "on" : "off", now[PS2_X_TEXSKIP] ? "on" : "off",
+                now[PS2_X_AOHALO] ? "on" : "off", now[PS2_X_JETFIX] ? "on" : "off");
+    }
+}
+
 void ps2_settings_disable_file(void) {
     const char *e = getenv("PS2_SETTINGS_FILE");
     cfg_file_disabled = !(e && *e);
@@ -297,7 +474,8 @@ const char *ps2_settings_path(void) {
         const char *e = getenv("PS2_SETTINGS_FILE");
         const char *base = SDL_GetBasePath();
         if (e && *e) snprintf(cfg_path, sizeof cfg_path, "%s", e);
-        else snprintf(cfg_path, sizeof cfg_path, "%sac5_settings.ini", base ? base : "");
+        else snprintf(cfg_path, sizeof cfg_path, "%s" PS2_GAME_SETTINGS_FILE,
+                      base ? base : "");
     }
     return cfg_path;
 }
@@ -395,7 +573,7 @@ void ps2_settings_save(void) {
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     f = fopen(tmp, "w");
     if (!f) { ps2_log("settings: cannot write %s", tmp); return; }
-    fprintf(f, "# Ace Combat 5 recompiled -- settings.\n"
+    fprintf(f, "# " PS2_GAME_NAME " recompiled -- settings.\n"
                "# Written by the in-game menu (F4).  Hand edits are kept as long as\n"
                "# each line stays key = value; unknown keys are ignored.\n");
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
@@ -447,7 +625,9 @@ static int ws_have_orig;
 
 void ps2_settings_apply_game_patches(void) {
     static int logged = -1;
-    if (!ps2_ram) return;
+    if (PS2_GAME_ACZERO) ps2_zero_aspect_field();
+    /* The widescreen patch below is two AC5 data words. */
+    if (!PS2_GAME_AC5 || !ps2_ram) return;
     if (!ws_have_orig && ps2_code_hash(ws_addr[0], 2u) == PS2_WS_ORIG_HASH) {
         ws_orig[0] = ps2_r32(ws_addr[0]);
         ws_orig[1] = ps2_r32(ws_addr[1]);

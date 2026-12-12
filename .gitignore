@@ -13,6 +13,9 @@ fix_*.txt
 *.ppm
 *.pgm
 *.png
+texture_dumps/
+texture_replacements/
+captures/
 *.bin
 
 out/*
@@ -34,6 +37,54 @@ tests/mods/archive_test/
 tests/mods/bgm_test/
 tests/mods_resize/
 
+# Game data and anything derived from it
+*.iso
+*.7z
+*.elf
+SLUS_*
+disc/
+game/
+saves/
+*.ini
+*.cache
+*.keys
+*.log
+*.gscap
+generated-zero/
+out/
+saves-aczero/
+aczero_log*.txt
+progress_gallery/
+
+# Release hygiene: more things that are generated, personal or derived from the game
+generated-zero/
+vu_programs/
+vu_captures/
+disc_path.txt
+*.mcd
+*.mcr
+*.ps2
+*.ps2mc
+*.sav
+*.dds
+*.jpg
+*.jpeg
+*.tga
+*.bmp
+*.gif
+*.mp4
+*.zip
+*.rar
+*.pnach
+texture_replacements/
+texture_dumps/
+screenshots/
+progress_gallery/
+aczero_log*.txt
+*.dmp
+.claude/
+
 # Made from the user's disc (modkit.export_names), never committed
 config/pac_names.txt
+config/zero/pac_names.txt
 pac_names*.txt

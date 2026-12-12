@@ -1,6 +1,7 @@
 #include "ps2_runtime.h"
 #include "ps2_hle.h"
 #include "ps2_capture.h"
+#include "ps2_game.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +22,7 @@
 typedef struct { char path[256]; u8 info[64]; u8 *data; u32 size; } mc_entry;
 typedef struct {
     mc_entry e[MC_ENTRIES];
-    int loaded, failed, formatted, dirty, cursor;
+    int loaded, failed, formatted, dirty, cursor, reported;
     char cwd[256], pattern[256], file[1024];
 } mc_card;
 static mc_card cards[2];
@@ -89,7 +90,7 @@ static int load_card(int port) {
     mc_card *c=&cards[port];
     if(c->loaded) return c->failed?-5:0;
     c->loaded=1; strcpy(c->cwd,"/");
-    const char *root=getenv("PS2_SAVE_DIR"); if(!root||!*root) root="saves";
+    const char *root=getenv("PS2_SAVE_DIR"); if(!root||!*root) root=PS2_GAME_SAVE_DIR;
     if(strlen(root)>900) { c->failed=1; return -5; }
     ps2_mkdir_p(root);
     snprintf(c->file,sizeof c->file,"%s/card%d.ps2mc",root,port);
@@ -194,7 +195,15 @@ static int operation(u32 f,u32 s,int ssize) {
     if(f==1) {
         u32 a=ps2_r32(s+28); if(!ram_ok(a,192)) return -5;
         u8 info[192]={0}; wr32(info,2); wr32(info+4,8192-used_clusters(c)); wr32(info+144,c->formatted);
-        to_guest(a,info,sizeof info); return c->formatted?0:-2;
+        to_guest(a,info,sizeof info);
+        if(!c->formatted) return -2;
+#if PS2_GAME_ACZERO
+        /* sceMcGetInfo returns -1 the first time it sees a formatted card and
+         * 0 afterwards. AC Zero's poller (002F51B8) only treats a card as newly
+         * inserted when it has seen a non-zero result. */
+        if(!c->reported) { c->reported=1; return -1; }
+#endif
+        return 0;
     }
     if(f==16||f==17) {
         for(int i=0;i<MC_HANDLES;i++) if(handles[i].used&&handles[i].card==port) return -5;
@@ -351,6 +360,17 @@ int ps2_memcard_rpc(ps2_ctx *ctx,u32 f,u32 send,int ssize,u32 recv,int rsize) {
     for(int i=0;i<rsize;i++) ps2_w8(recv+i,0);
     if(f==254) {
         if(rsize>=12) { ps2_w32(recv+4,522); ps2_w32(recv+8,526); }
-    } else ps2_w32(recv,(u32)operation(f,send,ssize));
+    } else {
+        int rc=operation(f,send,ssize);
+        if(PS2_DEVENV("PS2_TRACE_MC")) {
+            /* Named requests carry the path at +20; others a handle at +0. */
+            int named=f==2||f==12||f==13||f==14||f==15||f==18;
+            char path[200]=""; u32 w[6]={0};
+            if(named&&ssize>=1044) { for(int i=0;i<(int)sizeof path-1;i++) { path[i]=(char)ps2_r8(send+20+i); if(!path[i]) break; } }
+            for(int i=0;i<6&&(i+1)*4<=ssize;i++) w[i]=ps2_r32(send+i*4);
+            ps2_log("mc: fn %u ssize %d [%08X %08X %08X %08X %08X %08X] '%s' -> %d",f,ssize,w[0],w[1],w[2],w[3],w[4],w[5],path,rc);
+        }
+        ps2_w32(recv,(u32)rc);
+    }
     return 0;
 }

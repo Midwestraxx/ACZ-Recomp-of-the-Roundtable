@@ -18,7 +18,7 @@ static struct {
 static struct { u64 batches, native, fallback, claimed, tris; } st_wt;
 
 void rn_worldtri_init(void) {
-    const char *e = getenv("PS2_RN_WORLDTRI");
+    const char *e = PS2_DEVENV("PS2_RN_WORLDTRI");
     rn_worldtri_on = !(e && *e == '0');
 }
 

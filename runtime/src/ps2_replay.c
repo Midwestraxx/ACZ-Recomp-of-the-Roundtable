@@ -1,6 +1,7 @@
 #include "ps2_runtime.h"
 #include "ps2_settings.h"
 #include "ps2_hle.h"
+#include "ps2_jetfix.h"
 #include "ps2_capture.h"
 #include "ps2_vk.h"
 #include "ps2_modapi.h"
@@ -367,7 +368,7 @@ static void usage(const char *argv0) {
 "                  leaving them on measures the diagnostics, not the work.\n"
 "\n"
 "A capture is taken from the game with F6, or with --capture on ac5.exe.\n"
-"Set PS2_PROFILE_PHASES=1 for the per-phase breakdown a --bench pass prints,\n"
+"In a developer build, set PS2_PROFILE_PHASES=1 for the per-phase breakdown a --bench pass prints,\n"
 "and PS2_PRESENT_MODE=immediate so the swapchain does not pace the benchmark.\n",
     argv0);
 }
@@ -609,6 +610,12 @@ void rn_dma_transfer_slow(int ch, u32 madr, u32 qwc, int after) {
     (void)ch; (void)madr; (void)qwc; (void)after;
 }
 unsigned ps2_vblank_budget(void) { return 0u; }
+
+/* ps2_jetfix.c hooks guest functions, and a replay runs none. */
+int  ps2_jetfix_available(void) { return 0; }
+int  ps2_jetfix_pause(void) { return 0; }
+void ps2_jetfix_resume(int paused) { (void)paused; }
+void ps2_jetfix_field(void) {}
 void ps2_finish(const char *why) {
     fprintf(stderr, "[REPLAY] finish: %s\n", why ? why : "?");
     exit(0);

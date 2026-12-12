@@ -1,5 +1,6 @@
 #include "ps2_runtime.h"
 #include "ps2_hle.h"
+#include "ps2_game.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -108,7 +109,7 @@ void hle_sceSifCallRpc(ps2_ctx *ctx) {
 
     call_count++;
     { static int tr = -1;
-      if (tr < 0) { const char *e = getenv("PS2_TRACE_RPC"); tr = e ? (int)strtol(e, NULL, 0) : 0; }
+      if (tr < 0) { const char *e = PS2_DEVENV("PS2_TRACE_RPC"); tr = e ? (int)strtol(e, NULL, 0) : 0; }
       if (tr)
           ps2_log("rpc call sid=%08X fno=%u mode=%08X endfn=%08X para=%08X "
                   "ssize=%d rsize=%d", sid, fno, mode, endfn, para, ssize, rsize);
@@ -143,7 +144,16 @@ void hle_sceSifCallRpc(ps2_ctx *ctx) {
         rc = 0;
     }
 
-    if ((mode & SIF_RPCM_NOWAIT) && endfn) {
+    if ((mode & SIF_RPCM_NOWAIT) && endfn
+#if PS2_GAME_ACZERO
+        /* Memory card requests must not finish at once.  AC Zero's file thread
+         * outranks its main thread; if it never waits, results arrive before
+         * the card manager has consumed the previous one and each is handled
+         * one step late ("files are corrupted"). */
+        && !(sid == 0x80000400u
+             && ps2_kernel_defer_rpc_end(endfn, para, (u32)ctx->r[28].ud[0]))
+#endif
+        ) {
         ps2_ctx sub = *ctx;
         sub.r[4].ud[0] = para;
         ps2_dispatch(&sub, endfn);
@@ -258,12 +268,33 @@ void hle_sceSifQueryTotalFreeMemSize(ps2_ctx *ctx) {
 
 static int next_module_id = 3;
 
+/* Loaded modules by file base name, for sceSifSearchModuleByName.  AC Zero
+ * only calls sceMcInit once a search for "mcserv" succeeds. */
+#define MAX_MODULES 64
+static struct { char name[32]; int id; } modules[MAX_MODULES];
+static int nmodules;
+
+static void module_base_name(const char *path, char *out, size_t n) {
+    const char *b = path;
+    size_t i = 0;
+    for (const char *p = path; *p; p++)
+        if (*p == '\\' || *p == '/' || *p == ':') b = p + 1;
+    for (; b[i] && b[i] != '.' && b[i] != ';' && i + 1 < n; i++)
+        out[i] = (char)(b[i] >= 'A' && b[i] <= 'Z' ? b[i] + 32 : b[i]);
+    out[i] = 0;
+}
+
 static void load_module_common(ps2_ctx *ctx, const char *what, u32 name_addr) {
     char name[128];
     int id = next_module_id++;
     if (name_addr) {
         ps2_get_str(name_addr, name, sizeof(name));
         ps2_log("iop: %s '%s' -> id %d (serviced natively)", what, name, id);
+        if (nmodules < MAX_MODULES) {
+            module_base_name(name, modules[nmodules].name,
+                             sizeof(modules[nmodules].name));
+            modules[nmodules++].id = id;
+        }
     } else {
         ps2_log("iop: %s <buffer> -> id %d (serviced natively)", what, id);
     }
@@ -286,7 +317,15 @@ void hle_sceSifLoadElf(ps2_ctx *ctx)      { HRET(0); }
 void hle_sceSifLoadElfPart(ps2_ctx *ctx)  { HRET(0); }
 void hle_sceSifStopModule(ps2_ctx *ctx)   { HRET(0); }
 void hle_sceSifUnloadModule(ps2_ctx *ctx) { HRET(0); }
-void hle_sceSifSearchModuleByName(ps2_ctx *ctx)    { HRET(-1); }
+void hle_sceSifSearchModuleByName(ps2_ctx *ctx) {
+    char name[128], want[32];
+    ps2_get_str(ps2_arg(ctx, 0), name, sizeof(name));
+    module_base_name(name, want, sizeof(want));
+    for (int i = nmodules - 1; i >= 0; i--)
+        if (!strcmp(modules[i].name, want)) { HRET(modules[i].id); return; }
+    ps2_log("iop: SearchModuleByName '%s' -> not loaded", name);
+    HRET(-1);
+}
 void hle_sceSifSearchModuleByAddress(ps2_ctx *ctx) { HRET(-1); }
 void hle_sceSifLoadFileReset(ps2_ctx *ctx) { HRET(0); }
 
@@ -306,6 +345,7 @@ void ps2_sif_hle_init(void) {
     bind_count = call_count = unknown_calls = 0;
     memset(iop_heap, 0, sizeof(iop_heap));
     next_module_id = 3;
+    nmodules = 0;
 }
 
 void ps2_sif_hle_report(void) {

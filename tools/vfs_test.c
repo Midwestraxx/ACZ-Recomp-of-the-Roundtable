@@ -46,6 +46,7 @@ static u32 al16(u32 n) { return (n + 15u) & ~15u; }
 typedef struct { u32 off, packed, unpacked; } tbl_entry;
 static tbl_entry *disc_tbl;
 static u32 disc_count;
+static int disc_flat;
 
 static void read_disc_tbl(void) {
     const ps2_disc_file *f = ps2_vfs_find("BIN/DATA.TBL");
@@ -54,11 +55,13 @@ static void read_disc_tbl(void) {
     t = (u8 *)malloc(f->size);
     ps2_vfs_read(f, 0, f->size, t);
     disc_count = rd32(t);
+    disc_flat = f->size == 8u + 8u * disc_count;
     disc_tbl = (tbl_entry *)malloc(disc_count * sizeof *disc_tbl);
     for (u32 i = 0; i < disc_count; i++) {
         disc_tbl[i].off = rd32(t + 8 + 8 * i);
         disc_tbl[i].packed = rd32(t + 12 + 8 * i);
-        disc_tbl[i].unpacked = rd32(t + 8 + 8 * disc_count + 4 * i);
+        disc_tbl[i].unpacked = disc_flat ? disc_tbl[i].packed
+            : rd32(t + 8 + 8 * disc_count + 4 * i);
     }
     free(t);
 }
@@ -68,6 +71,11 @@ static u8 *disc_member(u32 m, u32 *len) {
     u8 *packed = (u8 *)malloc(disc_tbl[m].packed);
     u8 *out = (u8 *)malloc(disc_tbl[m].unpacked);
     ps2_vfs_read(pac, disc_tbl[m].off, disc_tbl[m].packed, packed);
+    if (disc_flat) {
+        free(out);
+        *len = disc_tbl[m].packed;
+        return packed;
+    }
     if (ps2_vfs_ulz_decode(packed, disc_tbl[m].packed, out, disc_tbl[m].unpacked)
         != (s64)disc_tbl[m].unpacked) {
         free(packed); free(out);
@@ -89,10 +97,71 @@ static const u8 *file_in(const u8 *mem, u32 len, u32 k, u32 *flen) {
     return mem + start;
 }
 
+/* The flat form: the table covers DATA.PAC end to end in whole sectors, every
+ * member is a plain directory (so nothing is compressed at this level), and
+ * that directory is exactly the one a rebuild would write.  ps2_vfs_pac_compose
+ * hands an unchanged flat member back as stored; the rebuild itself is checked
+ * by flatmods. */
+static int flat_identity(void) {
+    const ps2_disc_file *pac = ps2_vfs_find("BIN/DATA.PAC");
+    u32 end = 0, with_files = 0, no_files = 0, files = 0, present = 0;
+    CHECK(ps2_vfs_pac_flat(), "the vfs should call this archive flat");
+    for (u32 m = 0; m < disc_count; m++) {
+        u32 len, clen, n, at, first = 1, have = 0, prev = 0;
+        u8 *d, *c = NULL;
+        CHECK(disc_tbl[m].off == end, "member %u is not contiguous", m);
+        CHECK(!(disc_tbl[m].off % 2048u) && !(disc_tbl[m].packed % 2048u),
+              "member %u is not in whole sectors", m);
+        end = disc_tbl[m].off + disc_tbl[m].packed;
+        d = disc_member(m, &len);
+        CHECK(ps2_vfs_pac_compose(m, &c, &clen) == 0 && clen == len
+              && !memcmp(c, d, len), "member %u compose", m);
+        free(c);
+        for (u32 i = 0; i + 4u <= len; i++)
+            if (rd32(d + i) == 0x1A7A6C55u) {
+                CHECK(0, "member %u holds a ULZ magic at %u", m, i);
+                break;
+            }
+        n = len >= 4 ? rd32(d) : 0xFFFFFFFFu;
+        if (n > 0x10000u || 4u + 4u * n > len) {
+            CHECK(0, "member %u has no file directory (count %u)", m, n);
+            free(d);
+            continue;
+        }
+        at = al16(4u + 4u * n);
+        files += n;
+        for (u32 k = 0; k < n; k++) {
+            u32 o = rd32(d + 4 + 4 * k);
+            if (!o) continue;
+            have++;
+            CHECK(first ? o == at : o > prev, "member %u file %u offset %u", m, k, o);
+            CHECK(!(o % 16u) && o < len, "member %u file %u offset %u", m, k, o);
+            first = 0;
+            prev = o;
+        }
+        present += have;
+        if (have) with_files++;
+        else no_files++;
+        {
+            char path[64];
+            snprintf(path, sizeof path, "BIN/DATA.PAC/%04u/#%u", m, n);
+            CHECK(ps2_vfs_stat(path) < 0, "member %u accepts index %u", m, n);
+        }
+        free(d);
+    }
+    CHECK(pac && end == pac->size, "the table ends at %u, DATA.PAC at %u", end,
+          pac ? pac->size : 0);
+    printf("flat identity: %u members (%u with files, %u without), %u directory "
+           "entries, %u present, %u bytes covered\n", disc_count, with_files,
+           no_files, files, present, end);
+    return fails != 0;
+}
+
 static int cmd_identity(void) {
     u32 bad = 0;
     quiet = 1;
     read_disc_tbl();
+    if (disc_flat) return flat_identity();
     for (u32 m = 0; m < disc_count; m++) {
         u32 dlen, clen;
         u8 *d = disc_member(m, &dlen), *c = NULL;
@@ -410,6 +479,209 @@ static int cmd_mods(const char *disc, const char *work, const char *light_member
     return fails != 0;
 }
 
+static u32 member_crc(const ps2_disc_file *pac, u32 off, u32 size) {
+    u8 *b = (u8 *)malloc(size ? size : 1u);
+    u32 crc;
+    CHECK(ps2_vfs_read(pac, off, size, b) == (int)size, "short read at %u", off);
+    crc = crc32_of(b, size);
+    free(b);
+    return crc;
+}
+
+/* The unmodded archive's members, for flatmods to compare against. */
+static int cmd_crcs(const char *out) {
+    const ps2_disc_file *pac;
+    FILE *fp = fopen(out, "wb");
+    read_disc_tbl();
+    pac = ps2_vfs_find("BIN/DATA.PAC");
+    if (!fp || !pac) return 2;
+    for (u32 m = 0; m < disc_count; m++) {
+        u32 rec[3] = { disc_tbl[m].off, disc_tbl[m].packed, 0 };
+        rec[2] = member_crc(pac, rec[0], rec[1]);
+        if (fwrite(rec, 4, 3, fp) != 3) return 2;
+    }
+    fclose(fp);
+    printf("crcs: %u members\n", disc_count);
+    return fails != 0;
+}
+
+static int split_tabs(char *line, char **field, int want) {
+    int n = 0;
+    line[strcspn(line, "\r\n")] = 0;
+    for (char *p = strtok(line, "\t"); p && n < want; p = strtok(NULL, "\t"))
+        field[n++] = p;
+    return n == want;
+}
+
+/* Mods on a flat archive, followed the way the game would: read the served
+ * DATA.TBL, then read DATA.PAC at the offsets it gives. */
+static int cmd_flatmods(const char *disc, const char *work) {
+    static char line[2048];
+    char path[1024], *field[4];
+    FILE *fp;
+    u32 *orig, olen, nexpect = 0, emembers[64], tlen;
+    u8 *expect[64], *tbl;
+    u32 elen[64];
+    const ps2_disc_file *pac, *tf;
+
+    snprintf(path, sizeof path, "%s/plan.txt", work);
+    if (!(fp = fopen(path, "r"))) return 2;
+    while (fgets(line, sizeof line, fp)) {
+        u32 hlen;
+        if (!split_tabs(line, field, 4)) continue;
+        free(slurp(field[3], &hlen));
+        ps2_vfs_claim(field[2], field[3], hlen, atoi(field[0]), strdup(field[1]));
+    }
+    fclose(fp);
+    if (ps2_vfs_open(disc) != 0) { printf("cannot open %s\n", disc); return 2; }
+
+    snprintf(path, sizeof path, "%s/orig.crc", work);
+    orig = (u32 *)(void *)slurp(path, &olen);
+    disc_count = olen / 12u;
+    snprintf(path, sizeof path, "%s/expect.txt", work);
+    if (!(fp = fopen(path, "r"))) return 2;
+    while (nexpect < 64 && fgets(line, sizeof line, fp)) {
+        if (!split_tabs(line, field, 2)) continue;
+        emembers[nexpect] = (u32)strtoul(field[0], NULL, 10);
+        expect[nexpect] = slurp(field[1], &elen[nexpect]);
+        nexpect++;
+    }
+    fclose(fp);
+
+    tf = ps2_vfs_find("cdrom0:\\BIN\\DATA.TBL;1");
+    pac = ps2_vfs_find("cdrom0:\\BIN\\DATA.PAC;1");
+    CHECK(tf && pac && ps2_vfs_pac_flat(), "flat archive open");
+    if (!tf || !pac) return 1;
+    CHECK(tf->size == 8u + 8u * disc_count, "DATA.TBL keeps its form (%u)", tf->size);
+    tlen = tf->size;
+    tbl = (u8 *)malloc(tlen);
+    ps2_vfs_read(tf, 0, tlen, tbl);
+    CHECK(rd32(tbl) == disc_count, "member count");
+    CHECK(ps2_vfs_pac_changed() == nexpect, "%u members changed, expected %u",
+          ps2_vfs_pac_changed(), nexpect);
+
+    {
+        u32 end = 0, same = 0;
+        for (u32 m = 0; m < disc_count; m++) {
+            u32 off = rd32(tbl + 8 + 8 * m), size = rd32(tbl + 12 + 8 * m), e;
+            CHECK(off == end && !(size % 2048u), "member %u placed at %u+%u "
+                  "after %u", m, off, size, end);
+            end = off + size;
+            CHECK(ps2_vfs_pac_size(m) == size, "member %u pac_size", m);
+            for (e = 0; e < nexpect && emembers[e] != m; e++) {}
+            if (e < nexpect) {
+                u8 *b = (u8 *)malloc(size ? size : 1u), *c = NULL, *s;
+                u32 clen, sectors = size / 2048u;
+                CHECK(ps2_vfs_pac_is_changed(m), "member %u should be changed", m);
+                CHECK(size == elen[e], "member %u is %u bytes, expected %u", m,
+                      size, elen[e]);
+                CHECK(ps2_vfs_read(pac, off, size, b) == (int)size
+                      && size == elen[e] && !memcmp(b, expect[e], size),
+                      "member %u bytes through DATA.PAC", m);
+                s = (u8 *)malloc((size_t)(sectors + 1u) * 2048u);
+                ps2_vfs_read_sectors(pac->lsn + off / 2048u, sectors, s);
+                CHECK(!memcmp(s, b, size), "member %u through sectors", m);
+                CHECK(ps2_vfs_pac_compose(m, &c, &clen) == 0 && clen == size
+                      && !memcmp(c, b, size), "member %u compose", m);
+                free(b); free(c); free(s);
+            } else {
+                CHECK(!ps2_vfs_pac_is_changed(m), "member %u should be untouched", m);
+                CHECK(size == orig[3 * m + 1]
+                      && member_crc(pac, off, size) == orig[3 * m + 2],
+                      "member %u differs from the disc", m);
+                same++;
+            }
+        }
+        CHECK(end == pac->size, "DATA.PAC is %u bytes, the table ends at %u",
+              pac->size, end);
+        printf("flatmods: %u members match the disc, %u rebuilt; DATA.PAC %u -> "
+               "%u bytes\n", same, nexpect,
+               orig[3 * (disc_count - 1)] + orig[3 * (disc_count - 1) + 1],
+               pac->size);
+    }
+
+    /* One read running over both edges of a changed member must agree with
+     * many small unaligned ones. */
+    for (u32 e = 0; e < nexpect; e++) {
+        u32 m = emembers[e], off = rd32(tbl + 8 + 8 * m);
+        u32 size = rd32(tbl + 12 + 8 * m);
+        u32 from = off >= 4096u ? off - 4096u : 0, to = off + size + 4096u;
+        u8 *one, *many;
+        if (to > pac->size) to = pac->size;
+        one = (u8 *)malloc(to - from);
+        many = (u8 *)malloc(to - from);
+        ps2_vfs_read_sectors(pac->lsn + from / 2048u, (to - from) / 2048u, one);
+        for (u32 at = from; at < to; at += 7777u) {
+            u32 n = to - at < 7777u ? to - at : 7777u;
+            ps2_vfs_read(pac, at, n, many + (at - from));
+        }
+        CHECK(!memcmp(one, many, to - from), "member %u edges", m);
+        CHECK(!memcmp(one + (off - from), expect[e], size), "member %u inside a "
+              "wider read", m);
+        free(one); free(many);
+    }
+
+    {
+        u8 sec[2048];
+        u32 psec = (pac->size + 2047u) / 2048u;
+        CHECK(tf->lsn >= pac->lsn + psec || pac->lsn >= tf->lsn + (tlen + 2047u) / 2048u,
+              "pac/tbl overlap");
+        ps2_vfs_read_sectors(pac->lsn + psec - 1u, 1, sec);
+    }
+
+    {
+        static u8 ram[PS2_RAM_SIZE];
+        u32 m = emembers[0], len = ps2_vfs_pac_size(m);
+        for (u32 p = 0; p < PS2_RAM_SIZE >> PS2_PAGE_BITS; p++)
+            ps2_pt[p] = ram + ((size_t)p << PS2_PAGE_BITS);
+        CHECK(ps2_vfs_read_guest(pac, rd32(tbl + 8 + 8 * m), len, 0x00100000u)
+              == (int)len && !memcmp(ram + 0x00100000u, expect[0], len),
+              "guest read of member %u", m);
+    }
+
+    /* ps2_mod.c reverts when it cannot hook AC5's decompressor. */
+    ps2_vfs_pac_revert("test");
+    CHECK(ps2_vfs_pac_changed() == nexpect, "revert must not drop flat mods");
+    CHECK(ps2_vfs_pac_size(emembers[0]) == elen[0], "revert changed a size");
+
+    snprintf(path, sizeof path, "%s/files.txt", work);
+    if (!(fp = fopen(path, "r"))) return 2;
+    while (fgets(line, sizeof line, fp)) {
+        u32 wlen;
+        u8 *want, *got;
+        s64 size;
+        if (!split_tabs(line, field, 2)) continue;
+        if (!strcmp(field[1], "-")) {
+            CHECK(ps2_vfs_stat(field[0]) < 0, "'%s' should not exist", field[0]);
+            continue;
+        }
+        want = slurp(field[1], &wlen);
+        size = ps2_vfs_stat(field[0]);
+        CHECK(size == (s64)wlen, "'%s' is %lld bytes, expected %u", field[0],
+              (long long)size, wlen);
+        got = (u8 *)malloc(wlen ? wlen : 1u);
+        CHECK(ps2_vfs_read_path(field[0], 0, wlen, got) == (s64)wlen
+              && !memcmp(got, want, wlen), "'%s' bytes", field[0]);
+        free(want); free(got);
+    }
+    fclose(fp);
+
+    ps2_vfs_report();
+    free(tbl);
+    for (u32 e = 0; e < nexpect; e++) free(expect[e]);
+    free(orig);
+    return fails != 0;
+}
+
+/* A flat table that does not fit its DATA.PAC must not be opened. */
+static int cmd_badtbl(void) {
+    CHECK(!ps2_vfs_pac_flat(), "a bad table was accepted");
+    CHECK(ps2_vfs_stat("BIN/DATA.PAC/0000/#0") < 0, "a bad table names files");
+    CHECK(!ps2_vfs_pac_changed(), "a bad table has changes");
+    printf("badtbl: refused\n");
+    return fails != 0;
+}
+
 static int cmd_copies(const char *name) {
     u32 distinct[64], ndistinct = 0, copies = 0;
     read_disc_tbl();
@@ -439,17 +711,22 @@ static int cmd_copies(const char *name) {
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        printf("usage: vfs_test identity|digest|copies|mods DISC [...]\n");
+        printf("usage: vfs_test identity|digest|copies|cat|mods|crcs|flatmods|"
+               "badtbl DISC [...]\n");
         return 2;
     }
     if (!strcmp(argv[1], "mods")) {
         if (argc < 5) return 2;
         return cmd_mods(argv[2], argv[3], argv[4]);
     }
+    if (!strcmp(argv[1], "flatmods"))
+        return argc < 4 ? 2 : cmd_flatmods(argv[2], argv[3]);
     quiet = 1;
     if (ps2_vfs_open(argv[2]) != 0) { printf("cannot open %s\n", argv[2]); return 2; }
     quiet = 0;
     if (!strcmp(argv[1], "identity")) return cmd_identity();
+    if (!strcmp(argv[1], "crcs") && argc > 3) return cmd_crcs(argv[3]);
+    if (!strcmp(argv[1], "badtbl")) return cmd_badtbl();
     if (!strcmp(argv[1], "digest")) return cmd_digest(argc, argv);
     if (!strcmp(argv[1], "copies") && argc > 3) return cmd_copies(argv[3]);
     if (!strcmp(argv[1], "cat") && argc > 4) {

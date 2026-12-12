@@ -7,11 +7,17 @@ if __package__ in (None, ""):
     __package__ = "modkit"
 
 from . import ulz
-from .pac import Archive, Names, open_disc
+from .pac import Archive, Names, open_disc, pad_sectors, SECTOR
 
 
-def _names(args):
-    return Names(args.names) if args.names else None
+def _names(args, ar):
+    if not args.names:
+        return None
+    if ar.flat:
+        raise SystemExit("--names takes AC5's datapack.bin, whose member mapping "
+                         "does not describe a flat (AC Zero) archive; leave it "
+                         "out and files are numbered")
+    return Names(args.names)
 
 
 def _ref_len(root, name):
@@ -28,12 +34,20 @@ def _ref_len(root, name):
 
 def cmd_list(args):
     ar = open_disc(args.disc)
-    nm = _names(args)
-    print("%d members" % ar.count)
-    print("%-5s %10s %10s %6s  %s" % ("idx", "packed", "unpacked", "files", "first names"))
+    nm = _names(args, ar)
+    print("%d members%s" % (ar.count, ", stored uncompressed" if ar.flat else ""))
+    if ar.flat:
+        print("%-5s %10s %10s %6s %7s" % ("idx", "offset", "size", "files", "present"))
+    else:
+        print("%-5s %10s %10s %6s  %s" % ("idx", "packed", "unpacked", "files", "first names"))
     limit = args.limit or ar.count
     for i in range(min(limit, ar.count)):
         n = ar.file_count(i)
+        if ar.flat:
+            present = sum(1 for o in ar.header(i) if o)
+            print("%-5d %10d %10d %6d %7d"
+                  % (i, ar.entries[i][0], ar.entries[i][1], n, present))
+            continue
         names = nm.names_for(i, expect=n) if nm else None
         shown = ", ".join(names[:3]) + (" ..." if names and len(names) > 3 else "") \
             if names else "(unnamed)"
@@ -44,7 +58,7 @@ def cmd_list(args):
 
 def cmd_extract(args):
     ar = open_disc(args.disc)
-    nm = _names(args)
+    nm = _names(args, ar)
     todo = [args.member] if args.member is not None else range(ar.count)
     total = written = cut = absent = 0
     for i in todo:
@@ -76,9 +90,61 @@ def cmd_extract(args):
              ("  (%d cut to a reference length)" % cut) if args.ref_tree else ""))
 
 
+def _verify_flat(ar):
+    fails = []
+
+    def check(ok, what):
+        print("  %-62s %s" % (what, "ok" if ok else "FAILED"))
+        if not ok:
+            fails.append(what)
+
+    print("flat table: %d members, DATA.PAC %d bytes" % (ar.count, ar.pac_size))
+    end = gaps = unaligned = 0
+    for off, size in ar.entries:
+        gaps += off != end
+        unaligned += off % SECTOR != 0 or size % SECTOR != 0
+        end = off + size
+    check(gaps == 0, "members are contiguous from offset 0")
+    check(end == ar.pac_size, "the last member ends where DATA.PAC does")
+    check(unaligned == 0, "every offset and size is a whole number of sectors")
+
+    bad_dir = bad_layout = empty = ulz_marks = 0
+    magic = ulz.MAGIC.to_bytes(4, "little")
+    for i in range(ar.count):
+        member = ar.member(i)
+        ulz_marks += magic in member
+        n = int.from_bytes(member[:4], "little")
+        if len(member) < 4 + 4 * n:
+            bad_dir += 1
+            continue
+        offs = Archive.offsets(member)
+        if any(o and not 4 + 4 * n <= o < len(member) for o in offs):
+            bad_dir += 1
+            continue
+        if not any(offs):
+            empty += 1
+            continue
+        sizes = [e if o else None
+                 for o, e in zip(offs, Archive.extents(offs, len(member)))]
+        if (Archive.layout(sizes)[0] != offs
+                or pad_sectors(Archive.build(Archive.split(member))) != member):
+            bad_layout += 1
+    check(bad_dir == 0, "every member starts with a plain file directory")
+    check(ulz_marks == 0, "no member holds a ULZ magic anywhere")
+    check(bad_layout == 0, "split/build reproduces all %d members with files"
+          % (ar.count - empty - bad_dir))
+    print("  members with no files: %d" % empty)
+    ar.close()
+    print("\n%s" % ("all checks passed" if not fails
+                    else "FAILED: " + "; ".join(fails)))
+    return 1 if fails else 0
+
+
 def cmd_verify(args):
     ar = open_disc(args.disc)
-    nm = _names(args)
+    nm = _names(args, ar)
+    if ar.flat:
+        return _verify_flat(ar)
     fails = []
 
     def check(ok, what):
@@ -144,8 +210,10 @@ def main(argv=None):
     for name, fn in (("list", cmd_list), ("extract", cmd_extract),
                      ("verify", cmd_verify)):
         p = sub.add_parser(name)
-        p.add_argument("--disc", required=True)
-        p.add_argument("--names", help="datapack.bin from the PS4 release")
+        p.add_argument("--disc", required=True,
+                       help="extracted disc directory, or the .iso")
+        p.add_argument("--names", help="datapack.bin from the PS4 release "
+                                       "(AC5 only)")
         if name == "list":
             p.add_argument("--limit", type=int, default=20)
         if name == "extract":

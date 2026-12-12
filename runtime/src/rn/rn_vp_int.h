@@ -2,11 +2,16 @@
 #define RN_VP_INT_H
 
 #include "rn_int.h"
+#include "ps2_game.h"
 
 #include <math.h>
 #include <string.h>
 
 #define VP_QW_MASK 0x3FFu
+
+/* A VU1 microprogram's address in the running game's .vutext: (AC5, AC Zero).
+   The listed programs are byte-identical in both executables. */
+#define VP_ADDR(ac5, zero) (PS2_GAME_AC5 ? (ac5) : (zero))
 
 typedef struct {
     ps2_vf vf[32];

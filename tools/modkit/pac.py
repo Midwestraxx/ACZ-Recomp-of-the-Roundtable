@@ -7,23 +7,39 @@ from . import ulz
 TAIL_START = 814
 TAIL_SHIFT = 66
 ALIGN = 16
+SECTOR = 2048
+FLAT_PAD = b"\xcc"
 
 
 class Archive:
+    """DATA.TBL + DATA.PAC.  The table has two forms, told apart by its length:
+    AC5 (offset/packed pairs, then unpacked sizes; members are ULZ) and flat,
+    used by AC Zero (the pairs only; members are stored as they are)."""
 
-    def __init__(self, tbl_path, pac_path):
-        tbl = open(tbl_path, "rb").read()
+    def __init__(self, tbl_path, pac_path, pac_base=0, pac_size=None, tbl=None):
+        if tbl is None:
+            with open(tbl_path, "rb") as fp:
+                tbl = fp.read()
         (self.count,) = struct.unpack_from("<I", tbl, 0)
-        want = 8 + 12 * self.count
-        if want != len(tbl):
-            raise ValueError("%s is %d bytes, expected %d for %d members"
-                             % (tbl_path, len(tbl), want, self.count))
+        if len(tbl) == 8 + 12 * self.count:
+            self.flat = False
+        elif len(tbl) == 8 + 8 * self.count:
+            self.flat = True
+        else:
+            raise ValueError("%s is %d bytes, expected %d or %d for %d members"
+                             % (tbl_path, len(tbl), 8 + 12 * self.count,
+                                8 + 8 * self.count, self.count))
         self.entries = [struct.unpack_from("<II", tbl, 8 + 8 * i)
                         for i in range(self.count)]
-        base = 8 + 8 * self.count
-        self.unpacked = [struct.unpack_from("<I", tbl, base + 4 * i)[0]
-                         for i in range(self.count)]
+        if self.flat:
+            self.unpacked = [size for _, size in self.entries]
+        else:
+            base = 8 + 8 * self.count
+            self.unpacked = [struct.unpack_from("<I", tbl, base + 4 * i)[0]
+                             for i in range(self.count)]
         self.pac_path = pac_path
+        self.pac_base = pac_base
+        self.pac_size = os.path.getsize(pac_path) if pac_size is None else pac_size
         self._fp = None
 
     def _pac(self):
@@ -39,21 +55,33 @@ class Archive:
     def raw(self, index):
         off, size = self.entries[index]
         fp = self._pac()
-        fp.seek(off)
+        fp.seek(self.pac_base + off)
         return fp.read(size)
 
+    def _read_at(self, index, n):
+        off, size = self.entries[index]
+        fp = self._pac()
+        fp.seek(self.pac_base + off)
+        return fp.read(min(n, size))
+
     def member(self, index):
-        data = ulz.decode(self.raw(index))
+        data = self.raw(index) if self.flat else ulz.decode(self.raw(index))
         if len(data) != self.unpacked[index]:
             raise ValueError("member %d decoded to %d bytes, table says %d"
                              % (index, len(data), self.unpacked[index]))
         return data
 
     def file_count(self, index):
-        head = ulz.decode(self.raw(index), limit=4)
+        if self.flat:
+            head = self._read_at(index, 4)
+        else:
+            head = ulz.decode(self.raw(index), limit=4)
         return struct.unpack_from("<I", head, 0)[0]
 
     def header(self, index):
+        if self.flat:
+            n = self.file_count(index)
+            return Archive.offsets(self._read_at(index, 4 + 4 * n))
         raw = self.raw(index)
         (n,) = struct.unpack_from("<I", ulz.decode(raw, limit=4), 0)
         return Archive.offsets(ulz.decode(raw, limit=4 + 4 * n))
@@ -105,6 +133,11 @@ class Archive:
         return bytes(out)
 
 
+def pad_sectors(member):
+    """A flat member as stored: padded with 0xCC to a whole sector."""
+    return member + FLAT_PAD * (_align(len(member), SECTOR) - len(member))
+
+
 def _align(n, to=ALIGN):
     return (n + to - 1) // to * to
 
@@ -140,7 +173,54 @@ class Names:
         return [self.record(first + k)[1] for k in range(count)]
 
 
+def iso_files(path):
+    """{path: (byte offset, size)} for every file in an ISO9660 image."""
+    files = {}
+    with open(path, "rb") as fp:
+        def read(off, n):
+            fp.seek(off)
+            return fp.read(n)
+
+        def scan(lsn, size, prefix, depth):
+            data = read(lsn * SECTOR, size)
+            at = 0
+            while at < len(data):
+                length = data[at]
+                if not length:
+                    at = _align(at + 1, SECTOR)
+                    continue
+                (elsn,) = struct.unpack_from("<I", data, at + 2)
+                (esize,) = struct.unpack_from("<I", data, at + 10)
+                name = data[at + 33:at + 33 + data[at + 32]]
+                if name not in (b"\x00", b"\x01"):
+                    name = prefix + name.decode("ascii", "replace").split(";")[0]
+                    if not data[at + 25] & 2:
+                        files[name.upper()] = (elsn * SECTOR, esize)
+                    elif depth < 8:
+                        scan(elsn, esize, name + "/", depth + 1)
+                at += length
+
+        pvd = read(16 * SECTOR, SECTOR)
+        if pvd[1:6] != b"CD001":
+            raise ValueError("%s is not an ISO9660 image" % path)
+        (lsn,) = struct.unpack_from("<I", pvd, 158)
+        (size,) = struct.unpack_from("<I", pvd, 166)
+        scan(lsn, size, "", 0)
+    return files
+
+
 def open_disc(root):
+    if os.path.isfile(root):
+        files = iso_files(root)
+        for need in ("BIN/DATA.TBL", "BIN/DATA.PAC"):
+            if need not in files:
+                raise ValueError("%s has no %s" % (root, need))
+        toff, tsize = files["BIN/DATA.TBL"]
+        poff, psize = files["BIN/DATA.PAC"]
+        with open(root, "rb") as fp:
+            fp.seek(toff)
+            table = fp.read(tsize)
+        return Archive(root + ":BIN/DATA.TBL", root, poff, psize, table)
     tbl = os.path.join(root, "BIN", "DATA.TBL")
     pac = os.path.join(root, "BIN", "DATA.PAC")
     if not os.path.exists(tbl):

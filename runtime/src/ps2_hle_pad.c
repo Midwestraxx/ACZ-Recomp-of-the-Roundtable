@@ -1,6 +1,7 @@
 #include "ps2_runtime.h"
 #include "ps2_hle.h"
 #include "ps2_modapi.h"
+#include "ps2_game.h"
 #include <pthread.h>
 
 u64 ps2_kernel_vblank_count(void);
@@ -31,8 +32,9 @@ enum { PAD_PATH_BOTH = 0, PAD_PATH_LIBPAD2, PAD_PATH_DBC };
 static int pad_path(void) {
     static int cached = -1;
     if (cached < 0) {
-        const char *e = getenv("PS2_PAD_PATH");
+        const char *e = PS2_DEVENV("PS2_PAD_PATH");
         cached = PAD_PATH_LIBPAD2;
+        if (!PS2_GAME_AC5) e = NULL;   /* the DBCMAN report is AC5's layout */
         if (e && !strcmp(e, "libpad2")) cached = PAD_PATH_LIBPAD2;
         else if (e && !strcmp(e, "dbc")) cached = PAD_PATH_DBC;
         else if (e && !strcmp(e, "both")) cached = PAD_PATH_BOTH;
@@ -63,8 +65,8 @@ static void pad_io_init(void) {
     const char *rec, *play;
     if (pad_io_ready) return;
     pad_io_ready = 1;
-    rec = getenv("PS2_PAD_RECORD");
-    play = getenv("PS2_PAD_PLAY");
+    rec = PS2_DEVENV("PS2_PAD_RECORD");
+    play = PS2_DEVENV("PS2_PAD_PLAY");
     if (rec && *rec) {
         pad_rec_fp = fopen(rec, "wb");
         if (pad_rec_fp) {
@@ -136,7 +138,7 @@ void ps2_pad_latch(void) {
                sizeof(ps2_pad_state) * PS2_PAD_PORTS);
         pad_play_used++;
         if (pad_play_used == pad_play_n) {
-            const char *e = getenv("PS2_PAD_PLAY_STOP");
+            const char *e = PS2_DEVENV("PS2_PAD_PLAY_STOP");
             if (!(e && *e == '0')) ps2_finish("input recording ended");
         }
     }
@@ -263,7 +265,7 @@ static u16 pad_name_to_mask(const char *n, size_t len) {
 }
 
 static void pad_script_parse(void) {
-    const char *e = getenv("PS2_PAD_SCRIPT");
+    const char *e = PS2_DEVENV("PS2_PAD_SCRIPT");
     const char *p;
     pad_script_parsed = 1;
     if (!e) return;
@@ -293,7 +295,7 @@ static void pad_script_parse(void) {
 static u16 pad_buttons(int port, const ps2_pad_state *st) {
     u16 buttons = st->buttons;
     {
-        const char *h = getenv("PS2_HOLD");
+        const char *h = PS2_DEVENV("PS2_HOLD");
         if (h && port == 0) buttons |= 1u << (strtoul(h, NULL, 0) & 15u);
     }
     if (port == 0) {
@@ -534,7 +536,7 @@ void ps2_dbc_report(u32 obj, u32 recv, int rsize) {
                 dbc_raw(obj, j, out[j]));
 
     if (PS2_ENV("PS2_TRACE_PAD")) {
-        const char *lv = getenv("PS2_TRACE_PAD");
+        const char *lv = PS2_DEVENV("PS2_TRACE_PAD");
         dbc_trace(obj);
         if (lv && lv[0] >= '2') dbc_trace_record(obj);
     }

@@ -1,6 +1,7 @@
 #include "ps2_runtime.h"
 #include "ps2_hle.h"
 #include "ps2_capture.h"
+#include "ps2_diag.h"
 #include "rn.h"
 #include <stdlib.h>
 
@@ -128,7 +129,7 @@ static u64 vu_lo_sub_hist[2048];
 static int vu_profile = -1;
 
 static int vu_profile_on(void) {
-    if (vu_profile < 0) vu_profile = getenv("PS2_VU_PROFILE") ? 1 : 0;
+    if (vu_profile < 0) vu_profile = PS2_DEVENV("PS2_VU_PROFILE") ? 1 : 0;
     return vu_profile;
 }
 #define VU_BR_N 256
@@ -273,7 +274,7 @@ void ps2_vu1_test_run(u32 start) {
 }
 
 void ps2_vu1_init(void) {
-    { const char *e = getenv("PS2_VU_LIMIT");
+    { const char *e = PS2_DEVENV("PS2_VU_LIMIT");
       if (e) { unsigned long v = strtoul(e, NULL, 0);
                if (v >= 1000ul) vu_run_limit = vu0_run_limit = (u32)v; } }
     vu1.mem = ps2_vu1_memory();
@@ -699,7 +700,7 @@ static int vu_qlat = -1;
 
 static int vu_qlat_on(void) {
     if (vu_qlat < 0) {
-        const char *e = getenv("PS2_VU_QLAT");
+        const char *e = PS2_DEVENV("PS2_VU_QLAT");
         vu_qlat = (e && *e) ? (strtol(e, NULL, 0) != 0) : 1;
         if (!vu_qlat)
             ps2_log("vu: Q/P latency disabled (PS2_VU_QLAT=0) -- DIV, SQRT, "
@@ -1086,33 +1087,6 @@ static s64 vu_lower(ps2_vu *vu, u32 ins, u32 pc, u32 cyc) {
     return br;
 }
 
-static u32 vu_watch_pc = 0xFFFFFFFFu;
-static u32 vu_watch_left;
-static void vu_watch_init(void) {
-    static int done;
-    const char *e;
-    if (done) return;
-    done = 1;
-    e = getenv("PS2_VU_WATCH");
-    if (!e) return;
-    vu_watch_pc = (u32)strtoul(e, NULL, 0) * 8u;
-    { const char *c = strchr(e, ','); vu_watch_left = c ? (u32)strtoul(c + 1, NULL, 0) : 24u; }
-    ps2_log("vu1: watching instruction %u (%u times)", vu_watch_pc / 8u, vu_watch_left);
-}
-
-static void vu_watch_hit(const ps2_vu *vu, u32 pc) {
-    char line[256];
-    int n = 0, i;
-    for (i = 0; i < 16; i++)
-        n += snprintf(line + n, sizeof line - (size_t)n, " %u:%u", i, vu->vi[i]);
-    line[n] = 0;
-    ps2_log("vu1 watch @%u  MAC=%04X STATUS=%03X CLIP=%06X  VF01=%g %g %g %g",
-            pc / 8u, vu->mac, vu->status, vu->clip,
-            (double)vu->vf[1].f[0], (double)vu->vf[1].f[1],
-            (double)vu->vf[1].f[2], (double)vu->vf[1].f[3]);
-    ps2_log("            VI:%s", line);
-}
-
 #if defined(__has_include)
 #  if __has_include("ps2_vu1_progs.inc")
 #    define VU1_HAVE_RECOMP 1
@@ -1328,8 +1302,8 @@ static int vu1_needs_interp = -1;
 
 static int vu1_diag_wants_interp(void) {
     if (vu1_needs_interp < 0) {
-        vu1_needs_interp = (getenv("PS2_VU_WATCH") || getenv("PS2_VU_PROFILE")
-                            || getenv("PS2_TRACE_VU")) ? 1 : 0;
+        vu1_needs_interp = (PS2_DEVENV("PS2_VU_WATCH") || PS2_DEVENV("PS2_VU_PROFILE")
+                            || PS2_DEVENV("PS2_TRACE_VU")) ? 1 : 0;
         if (vu1_needs_interp)
             ps2_log("vu1: a VU diagnostic is set (PS2_VU_WATCH / "
                     "PS2_VU_PROFILE / PS2_TRACE_VU), so microprograms are "
@@ -1378,7 +1352,7 @@ static void vu_run(ps2_vu *vu, u32 start) {
     if (PS2_UNLIKELY(rn_vp_mode) && vu == &vu1 && rn_vp_run(vu, start)) return;
     u32 pc = start & (vu->micro_size - 8u);
     vu_prog *census = vu_census_enter(vu, pc);
-    vu_watch_init();
+    (void)ps2_diag_vu_watching();
     u32 guard = 0;
     u64 kicks_before = vu_stat_xgkick;
     int stop = 0;
@@ -1386,7 +1360,7 @@ static void vu_run(ps2_vu *vu, u32 start) {
     static int budget = -1;
     static u64 traced;
     if (budget < 0) {
-        const char *e = getenv("PS2_TRACE_VU");
+        const char *e = PS2_DEVENV("PS2_TRACE_VU");
         budget = e ? (int)strtol(e, NULL, 0) : 0;
     }
     if (budget > 0 && ps2_diag_armed && vu != &ps2_cpu.vu0
@@ -1408,7 +1382,7 @@ static void vu_run(ps2_vu *vu, u32 start) {
         u32 pcmask = vu->micro_size - 8u;
         u32 limit = vu == &ps2_cpu.vu0 ? vu0_run_limit : vu_run_limit;
         u32 fslot = 0;
-        int watch = (vu_watch_left != 0u) && ps2_diag_armed;
+        int watch = ps2_diag_vu_watching() && ps2_diag_armed;
         int prof = vu_profile_on() && vu != &ps2_cpu.vu0;
         int diag = ps2_diag_armed;
         u32 entry_pc = pc;
@@ -1433,11 +1407,7 @@ static void vu_run(ps2_vu *vu, u32 start) {
             }
             if (PS2_UNLIKELY(vu->q_ready) && guard >= vu->q_ready) vu_q_commit(vu);
             if (PS2_UNLIKELY(vu->p_ready) && guard >= vu->p_ready) vu_p_commit(vu);
-            if (PS2_UNLIKELY(watch) && pc == vu_watch_pc && vu_watch_left) {
-                vu_watch_left--;
-                watch = vu_watch_left != 0u;
-                vu_watch_hit(vu, pc);
-            }
+            if (PS2_UNLIKELY(watch)) watch = ps2_diag_vu_step(vu, pc);
             memcpy(&lo, micro + pc, 4);
             memcpy(&up, micro + pc + 4, 4);
             if (PS2_UNLIKELY(prof)) {
@@ -1778,25 +1748,7 @@ static void vif_exec_code(ps2_vif *v, u32 code) {
     if (PS2_UNLIKELY(rn_dump_on) && v->is_vif1)
         rn_dump_vif(code, v->tops, v->cycle_cl, v->cycle_wl, vu1.tpc, vu1.mem,
                     vu1.micro);
-    {
-        static int budget = -1;
-        static u64 nseen[2];
-        static int was_armed;
-        if (budget < 0) {
-            const char *e = getenv("PS2_TRACE_VIF");
-            budget = e ? (int)strtol(e, NULL, 0) : 0;
-        }
-        if (budget > 0) {
-            if (ps2_diag_armed && !was_armed) nseen[0] = nseen[1] = 0;
-            was_armed = ps2_diag_armed;
-            if (ps2_diag_armed
-                && nseen[v->is_vif1 ? 1 : 0]++ < (u64)budget)
-                ps2_log("vif%d: code %08X  cmd=%02X num=%u imm=%04X  %s%s",
-                        v->is_vif1 ? 1 : 0, code, cmd,
-                        (code >> 16) & 0xFFu, code & 0xFFFFu,
-                        vif_cmd_name(cmd), (code >> 31) ? "  [i]" : "");
-        }
-    }
+    ps2_diag_vif_code(v->is_vif1 ? 1 : 0, code, vif_cmd_name(cmd));
     u32 num = (code >> 16) & 0xFFu;
     u32 imm = code & 0xFFFFu;
     ps2_vu *vu = v->is_vif1 ? &vu1 : &ps2_cpu.vu0;
@@ -1992,6 +1944,7 @@ static void vif_word(ps2_vif *v, u32 w) {
         vif_data_qw(v, &q);
     }
 }
+
 
 static void vif_quadword(ps2_vif *v, const u32 *words) {
     u32 lane = 0;
@@ -2912,7 +2865,7 @@ int ps2_vu_selftest(void) {
     ps2_log("---- VU Q/P latency self-test "
             "(VU_Users_Manual.pdf 4.3, 4.4) ----");
     if (!vu_qlat_on()) {
-        ps2_log("  skipped: PS2_VU_QLAT=0 publishes Q and P immediately");
+        ps2_log("  skipped: Q/P latency is off, so Q and P publish immediately");
     } else {
         static const float Q_OLD = 9.0f, Q_NEW = 0.5f;
         unsigned i;

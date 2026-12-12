@@ -104,7 +104,7 @@ static void observe_chain(const struct ps2_vk_state *st, int kind,
         chain.sun_z = v[0].z;
         {   static long every = -1;
             if (every < 0) {
-                const char *e = getenv("PS2_RN_SUN_LOG");
+                const char *e = PS2_DEVENV("PS2_RN_SUN_LOG");
                 every = e ? strtol(e, NULL, 0) : 0;
             }
             if (every > 0 && now % (u64)every == 0)
@@ -169,11 +169,11 @@ int rn_sun_claim_prim(const struct ps2_vk_state *st, int kind,
 
 int rn_sun_on;
 void rn_sun_init(void) {
-    const char *e = getenv("PS2_RN_SUN");
+    const char *e = PS2_DEVENV("PS2_RN_SUN");
     rn_sun_on = !(e && *e == '0');
     if (rn_sun_on)
-        ps2_log("rn: native sun flare and lens ghosts on (PS2_RN_SUN=0 turns them "
-                "off) -- the emulated draws of sub_118BC8 and sub_1B0680 are replaced");
+        ps2_log("rn: native sun flare and lens ghosts on "
+                "-- the emulated draws of sub_118BC8 and sub_1B0680 are replaced");
 }
 
 void rn_sun_report(void) {

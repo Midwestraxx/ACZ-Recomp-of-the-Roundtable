@@ -1,0 +1,270 @@
+{
+ "0x002FC8A8": {
+  "name": "write",
+  "src": "AC5 32FF68; hand-verified cross-game"
+ },
+ "0x002FEE90": {
+  "name": "sceSifInitRpc",
+  "src": "AC5 331320; hand-verified cross-game"
+ },
+ "0x002FF030": {
+  "name": "sceSifExitRpc",
+  "src": "AC5 3314C0; hand-verified cross-game"
+ },
+ "0x002FF370": {
+  "name": "sceSifGetOtherData",
+  "src": "AC5 331800; hand-verified cross-game"
+ },
+ "0x002FF638": {
+  "name": "sceSifBindRpc",
+  "src": "AC5 331AB8; hand-verified cross-game"
+ },
+ "0x002FF818": {
+  "name": "sceSifCallRpc",
+  "src": "AC5 331C88; hand-verified cross-game"
+ },
+ "0x002FFA18": {
+  "name": "sceSifCheckStatRpc",
+  "src": "AC5 331E80; hand-verified cross-game"
+ },
+ "0x002FFA58": {
+  "name": "sceSifSetRpcQueue",
+  "src": "AC5 331EC0; hand-verified cross-game"
+ },
+ "0x00303B80": {
+  "name": "sceSifInitIopHeap",
+  "src": "AC5 335AC8; hand-verified cross-game"
+ },
+ "0x00303C08": {
+  "name": "sceSifAllocIopHeap",
+  "src": "AC5 335B50; hand-verified cross-game"
+ },
+ "0x00303C78": {
+  "name": "sceSifAllocSysMemory",
+  "src": "AC5 335BC0; hand-verified cross-game"
+ },
+ "0x00303CF8": {
+  "name": "sceSifFreeSysMemory",
+  "src": "AC5 335C40; hand-verified cross-game"
+ },
+ "0x00303D70": {
+  "name": "sceSifFreeIopHeap",
+  "src": "AC5 335CB8; hand-verified cross-game"
+ },
+ "0x00303E80": {
+  "name": "sceSifQueryMemSize",
+  "src": "AC5 335DC8; hand-verified cross-game"
+ },
+ "0x00303EF0": {
+  "name": "sceSifQueryMaxFreeMemSize",
+  "src": "AC5 335E38; hand-verified cross-game"
+ },
+ "0x00303F60": {
+  "name": "sceSifQueryTotalFreeMemSize",
+  "src": "AC5 335EA8; hand-verified cross-game"
+ },
+ "0x00304260": {
+  "name": "sceSifLoadFileReset",
+  "src": "AC5 3361A8; hand-verified cross-game"
+ },
+ "0x003044A0": {
+  "name": "sceSifStopModule",
+  "src": "AC5 3363E8; hand-verified cross-game"
+ },
+ "0x003046A8": {
+  "name": "sceSifUnloadModule",
+  "src": "AC5 3365F0; hand-verified cross-game"
+ },
+ "0x00304738": {
+  "name": "sceSifSearchModuleByName",
+  "src": "AC5 336680; hand-verified cross-game"
+ },
+ "0x003047D8": {
+  "name": "sceSifSearchModuleByAddress",
+  "src": "AC5 336720; hand-verified cross-game"
+ },
+ "0x00304868": {
+  "name": "sceSifLoadModuleBuffer",
+  "src": "AC5 3367B0; hand-verified cross-game"
+ },
+ "0x00304888": {
+  "name": "sceSifLoadStartModuleBuffer",
+  "src": "AC5 3367D0; hand-verified cross-game"
+ },
+ "0x00304AD0": {
+  "name": "sceSifLoadModule",
+  "src": "AC5 336A18; hand-verified cross-game"
+ },
+ "0x00304AF0": {
+  "name": "sceSifLoadStartModule",
+  "src": "AC5 336A38; hand-verified cross-game"
+ },
+ "0x00304C18": {
+  "name": "sceSifLoadElfPart",
+  "src": "AC5 336B60; hand-verified cross-game"
+ },
+ "0x00304C38": {
+  "name": "sceSifLoadElf",
+  "src": "AC5 336B80; hand-verified cross-game"
+ },
+ "0x00304E30": {
+  "name": "sceSifResetIop",
+  "src": "AC5 336D78; hand-verified cross-game"
+ },
+ "0x00304F88": {
+  "name": "sceSifIsAliveIop",
+  "src": "AC5 336ED0; hand-verified cross-game"
+ },
+ "0x00304FB0": {
+  "name": "sceSifSyncIop",
+  "src": "AC5 336EF8; hand-verified cross-game"
+ },
+ "0x00305000": {
+  "name": "sceSifRebootIop",
+  "src": "AC5 336F48; hand-verified cross-game"
+ },
+ "0x00307340": {
+  "name": "sceDeci2Open",
+  "src": "AC5 3396C0; hand-verified cross-game"
+ },
+ "0x00307388": {
+  "name": "sceDeci2Close",
+  "src": "AC5 339708; hand-verified cross-game"
+ },
+ "0x003073B0": {
+  "name": "sceDeci2ReqSend",
+  "src": "AC5 339730; hand-verified cross-game"
+ },
+ "0x003073E0": {
+  "name": "sceDeci2Poll",
+  "src": "AC5 339760; hand-verified cross-game"
+ },
+ "0x00307460": {
+  "name": "sceDeci2ExRecv",
+  "src": "AC5 3397E0; hand-verified cross-game"
+ },
+ "0x00307498": {
+  "name": "sceDeci2ExSend",
+  "src": "AC5 339818; hand-verified cross-game"
+ },
+ "0x00307550": {
+  "name": "kputs",
+  "src": "AC5 3398D0; hand-verified cross-game"
+ },
+ "0x003075F0": {
+  "name": "sceSifInitCmd",
+  "src": "AC5 339970; hand-verified cross-game"
+ },
+ "0x00307870": {
+  "name": "sceSifExitCmd",
+  "src": "AC5 339BF0; hand-verified cross-game"
+ },
+ "0x00307CA0": {
+  "name": "sceSifWriteBackDCache",
+  "src": "AC5 33A020; hand-verified cross-game"
+ },
+ "0x00309830": {
+  "name": "scePad2Init",
+  "src": "AC5 33B880; hand-verified cross-game"
+ },
+ "0x00309870": {
+  "name": "scePad2End",
+  "src": "AC5 33B8C0; hand-verified cross-game"
+ },
+ "0x003098D8": {
+  "name": "scePad2CreateSocket",
+  "src": "AC5 33B928; hand-verified cross-game"
+ },
+ "0x003099E0": {
+  "name": "scePad2DeleteSocket",
+  "src": "AC5 33BA30; hand-verified cross-game"
+ },
+ "0x00309A38": {
+  "name": "scePad2Read",
+  "src": "AC5 33BA88; hand-verified cross-game"
+ },
+ "0x00309B10": {
+  "name": "scePad2GetButtonProfile",
+  "src": "AC5 33BB60; hand-verified cross-game"
+ },
+ "0x00309BE0": {
+  "name": "scePad2GetState",
+  "src": "AC5 33BC30; hand-verified cross-game"
+ },
+ "0x00309E00": {
+  "name": "scePad2InitDmaDBuff",
+  "src": "AC5 33BE50; hand-verified cross-game"
+ },
+ "0x00309E78": {
+  "name": "scePad2LinkDriver",
+  "src": "AC5 33BEC8; hand-verified cross-game"
+ },
+ "0x00309ED0": {
+  "name": "scePad2GetSide",
+  "src": "AC5 33BF20; hand-verified cross-game"
+ },
+ "0x00309F38": {
+  "name": "scePad2GetSide2",
+  "src": "AC5 33BF88; hand-verified cross-game"
+ },
+ "0x00309FA0": {
+  "name": "scePad2CheckDma",
+  "src": "AC5 33BFF0; hand-verified cross-game"
+ },
+ "0x0030A000": {
+  "name": "scePad2SetButtonOrder",
+  "src": "AC5 33C050; hand-verified cross-game"
+ },
+ "0x0030A0E8": {
+  "name": "sceVibGetProfile",
+  "src": "AC5 33C138; hand-verified cross-game"
+ },
+ "0x0030BA90": {
+  "name": "sceCdCallback",
+  "src": "AC5 33DAA8; hand-verified cross-game"
+ },
+ "0x0030BC68": {
+  "name": "sceCdInitEeCB",
+  "src": "AC5 33DC80; hand-verified cross-game"
+ },
+ "0x0030BF48": {
+  "name": "sceCdPOffCallback",
+  "src": "AC5 33DF60; hand-verified cross-game"
+ },
+ "0x0030C098": {
+  "name": "sceCdLayerSearchFile",
+  "src": "AC5 33E0B0; hand-verified cross-game"
+ },
+ "0x0030C398": {
+  "name": "sceCdSearchFile",
+  "src": "AC5 33E3C8; hand-verified cross-game"
+ },
+ "0x0030C510": {
+  "name": "sceCdNcmdDiskReady",
+  "src": "AC5 33E558; hand-verified cross-game"
+ },
+ "0x0030C5A8": {
+  "name": "sceCdSync",
+  "src": "AC5 33E5F0; hand-verified cross-game"
+ },
+ "0x0030C648": {
+  "name": "sceCdSyncS",
+  "src": "AC5 33E690; hand-verified cross-game"
+ },
+ "0x0030C8C0": {
+  "name": "sceCdInit",
+  "src": "AC5 33E920; hand-verified cross-game"
+ },
+ "0x0030CDC0": {
+  "name": "sceCdDiskReady",
+  "src": "AC5 33EDF8; hand-verified cross-game"
+ },
+ "0x0030CFE0": {
+  "name": "sceCdMmode",
+  "src": "AC5 33F938; hand-verified cross-game"
+ },
+ "0x0030D0D8": {
+  "name": "sceCdReadClock",
+  "src": "libcdvd; hand: S-command 1, copies 8-byte sceCdCLOCK to a0"
+ }
+}

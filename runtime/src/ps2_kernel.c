@@ -3,6 +3,7 @@
 #include "ps2_statecap.h"
 #include "ps2_modapi.h"
 #include "ps2_settings.h"
+#include "ps2_jetfix.h"
 
 int ps2_gs_present(void);
 void ps2_gs_stats(u64 *prims, u64 *pixels, u64 *regs);
@@ -127,7 +128,7 @@ static void run_dmac_pass(u32 pend) {
     int c;
     memset(&intr_ctx.r[0], 0, sizeof(intr_ctx.r));
     intr_ctx.r[29].ud[0] = intr_stack_top;
-    intr_ctx.cop0[12] = 0x70000000u;
+    intr_ctx.cop0[12] = PS2_COP0_STATUS_BOOT;
     for (c = 0; c < 10; c++) {
         if (!(pend & (1u << c))) continue;
         if (!(said & (1u << c))) {
@@ -365,6 +366,7 @@ static void sys_start_thread(ps2_ctx *ctx) {
     threads[id].started = threads[id].exited = 0;
     __atomic_store_n(&threads[id].terminate_requested, 0, __ATOMIC_RELAXED);
     memset(&threads[id].ctx, 0, sizeof(threads[id].ctx));
+    threads[id].ctx.cop0[12] = PS2_COP0_STATUS_BOOT;
     threads[id].ctx.vu0.mem = ps2_cpu.vu0.mem;
     threads[id].ctx.vu0.micro = ps2_cpu.vu0.micro;
     threads[id].ctx.vu0.mem_size = ps2_cpu.vu0.mem_size;
@@ -431,7 +433,7 @@ static int sys_create_sema(ps2_ctx *ctx) {
 
 static int trace_sema(void) {
     static int t = -1;
-    if (t < 0) { const char *e = getenv("PS2_TRACE_SEMA"); t = (e && *e && *e != '0'); }
+    if (t < 0) { const char *e = PS2_DEVENV("PS2_TRACE_SEMA"); t = (e && *e && *e != '0'); }
     return t;
 }
 
@@ -528,6 +530,10 @@ void ps2_preempt(void) {
     int self;
     ps2_preempt_calls++;
     check_thread_termination();
+    /* The jet fix may have this thread rounding toward zero inside a guest
+     * function.  Interrupt handlers and host code run from here, so they get
+     * the usual rounding back. */
+    int jet_paused = ps2_jetfix_pause();
     if (in_intr) {
         static int said;
         if (!said && ps2_dmac_pending()) {
@@ -536,6 +542,7 @@ void ps2_preempt(void) {
                     "DMAC status %03X pending -- nothing can be delivered here",
                     ps2_dmac_pending());
         }
+        ps2_jetfix_resume(jet_paused);
         return;
     }
     pthread_mutex_lock(&ee_lock);
@@ -554,6 +561,7 @@ void ps2_preempt(void) {
     }
     pthread_mutex_unlock(&ee_lock);
     offer_token();
+    ps2_jetfix_resume(jet_paused);
 }
 
 static void sys_exit_thread(int delete_it) {
@@ -726,7 +734,10 @@ void ps2_syscall(ps2_ctx *ctx) {
     case 41: {
         int id = (int)A0 ? (int)A0 : self_tid;
         int old;
-        if (id <= 0 || id >= PS2_MAX_THREADS || !threads[id].used) {
+        /* The main thread is slot 0 here, so GetThreadId() returns 0 for it
+         * and 0 must be accepted: AC Zero raises its main thread to priority 8
+         * so that it outranks a polling thread at 12. */
+        if (id < 0 || id >= PS2_MAX_THREADS || !threads[id].used) {
             RET(-1); return;
         }
         pthread_mutex_lock(&ee_lock);
@@ -995,10 +1006,43 @@ void ps2_syscall(ps2_ctx *ctx) {
     }
 }
 
+/* RPC end functions held back until the next field, to give a request the
+ * latency real hardware has.  Callers hold the EE token, which also excludes
+ * delivery, so no lock is needed. */
+#define MAX_DEFERRED_RPC 32
+static struct { u32 fn, arg, gp; } deferred_rpc[MAX_DEFERRED_RPC];
+static unsigned ndeferred_rpc;
+
+int ps2_kernel_defer_rpc_end(u32 fn, u32 arg, u32 gp) {
+    if (in_intr || self_tid < 0 || ndeferred_rpc >= MAX_DEFERRED_RPC) return 0;
+    deferred_rpc[ndeferred_rpc].fn = fn;
+    deferred_rpc[ndeferred_rpc].arg = arg;
+    deferred_rpc[ndeferred_rpc].gp = gp;
+    ndeferred_rpc++;
+    return 1;
+}
+
+static void run_deferred_rpc(void) {
+    unsigned n = ndeferred_rpc;
+    for (unsigned i = 0; i < n; i++) {
+        memset(&intr_ctx.r[0], 0, sizeof(intr_ctx.r));
+        intr_ctx.r[29].ud[0] = intr_stack_top;
+        intr_ctx.r[28].ud[0] = deferred_rpc[i].gp;
+        intr_ctx.r[4].ud[0] = deferred_rpc[i].arg;
+        intr_ctx.cop0[12] = PS2_COP0_STATUS_BOOT;
+        ps2_dispatch(&intr_ctx, deferred_rpc[i].fn);
+    }
+    /* Anything queued while these ran waits for the following field. */
+    memmove(deferred_rpc, deferred_rpc + n,
+            (ndeferred_rpc - n) * sizeof(deferred_rpc[0]));
+    ndeferred_rpc -= n;
+}
+
 static void deliver_vblank(void) {
     memset(&intr_ctx.r[0], 0, sizeof(intr_ctx.r));
     intr_ctx.r[29].ud[0] = intr_stack_top;
-    intr_ctx.cop0[12] = 0x70000000u;
+    intr_ctx.cop0[12] = PS2_COP0_STATUS_BOOT;
+    ps2_jetfix_field();
     ps2_gs_vblank();
     ps2_timers_tick();
     ps2_pad_latch();
@@ -1017,11 +1061,12 @@ static void deliver_vblank(void) {
         }
     }
     run_dmac_completions();
+    run_deferred_rpc();
     vblank_delivered++;
     {
         static int checked, want;
         if (!checked) {
-            const char *e = getenv("PS2_DIAG_AFTER");
+            const char *e = PS2_DEVENV("PS2_DIAG_AFTER");
             checked = 1;
             if (e) { want = (int)strtoul(e, NULL, 0); ps2_diag_armed = 0; }
         }
@@ -1039,7 +1084,7 @@ static void deliver_vblank(void) {
         static u64 capture_at = 0;
         static int capture_at_read;
         if (!capture_at_read) {
-            const char *e = getenv("PS2_CAPTURE_AT");
+            const char *e = PS2_DEVENV("PS2_CAPTURE_AT");
             capture_at_read = 1;
             capture_at = e ? strtoull(e, NULL, 0) : 0;
         }
@@ -1060,7 +1105,7 @@ static void deliver_vblank(void) {
               capture_prims = p; capture_wait = 0; }
             ps2_gif_dump_arm(6);
             ps2_gs_census_reset();
-            ps2_log("capture: field %llu armed (PS2_CAPTURE_AT)",
+            ps2_log("capture: field %llu armed",
                     (unsigned long long)vblank_delivered);
         } else if (ps2_capture_request) {
             ps2_capture_request = 0;
@@ -1204,7 +1249,7 @@ static void sleep_until(u64 deadline) {
 static u64 field_ns(void) {
     static u64 v;
     if (!v) {
-        const char *e = getenv("PS2_FIELD_HZ");
+        const char *e = PS2_DEVENV("PS2_FIELD_HZ");
         double hz = e && *e ? atof(e) : 0.0;
         v = FIELD_NS;
         if (hz > 1.0 && hz < 10000.0) {
@@ -1226,7 +1271,7 @@ static void *vblank_timer(void *unused) {
 #ifdef _WIN32
     field_timer = CreateWaitableTimerExW(NULL, NULL,
         CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_MODIFY_STATE | SYNCHRONIZE);
-    ps2_log("clock: %s; absolute 59.94-Hz field deadlines (unless PS2_FIELD_HZ overrides)",
+    ps2_log("clock: %s; absolute 59.94-Hz field deadlines",
         field_timer ? "Windows high-resolution waitable timer" : "fallback nanosleep");
 #endif
     while (vblank_running) {

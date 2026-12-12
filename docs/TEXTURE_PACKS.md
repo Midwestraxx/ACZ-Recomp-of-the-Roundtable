@@ -1,0 +1,231 @@
+# Texture packs
+
+This port can draw your own replacement textures instead of the game's: sharper
+aircraft, buildings, menus and ground, or small edits such as Xbox button
+prompts. **No textures come with this project.** You bring your own packs.
+
+This page is the whole guide: where packs go, installing them, the names and
+sizes they need, which pack wins, and checking a pack.
+
+## Where packs go
+
+1. Make a folder called `texture_replacements` next to the repo's `README.md`
+   (the folder the game is started from). The environment variable
+   `PS2_TEXREP_DIR` points the game somewhere else.
+2. Put **each pack in its own folder** inside it:
+
+   ```
+   texture_replacements\
+       ACZ-pack\            a PCSX2 pack, PNG files
+       ground-pack\         Enhancer ground tiles, under ...\terrain\...
+       xbox-buttons\        a few small edits
+       priority.txt         optional: which pack wins
+   ```
+
+3. Start the game. The log (`aczero_log.txt`) says how many files it found,
+   for example `texrep: 3562 replacements` and `texrep: 16868 terrain tiles`.
+4. F4 > Textures > **Use replacement textures** switches them all on or off.
+   The same tab lists the packs, with a switch and the order of each.
+
+Inside a pack folder the files may sit in any subfolders. Folders whose names
+start with `_` or `.` are not packs (`_index` is used by the game itself).
+Don't put image files straight into `texture_replacements`: keep them in a pack
+folder.
+
+## Naming: what the game looks for
+
+The game finds a replacement only by its file name. Two schemes work.
+
+### PCSX2 names (most packs)
+
+The names PCSX2 gives dumped textures, so a pack made for PCSX2 works as it is:
+
+```
+TEXhash-CLUThash-BITS.png          e.g. 1a2b3c4d5e6f7a8b-9c8d7e6f5a4b3c2d-00001554.png
+TEXhash-BITS.png                   textures without a palette
+TEXhash-CLUThash-rWxH-BITS.png     a region (part) of a texture, e.g. ...-r64x64-00002653.png
+```
+
+- The hashes are hexadecimal, up to 16 digits (PCSX2 drops leading zeros).
+- `BITS` is always **8** hex digits. It holds the texture's format and size.
+- The file must be a real **PNG** with the `.png` extension.
+- A region name may have one side 0 (`-r0x448-`): that side is the whole
+  texture's.
+
+Where they come from: PCSX2 packs on community sites, and PCSX2's own texture
+dumping option (in its graphics settings) if you have PCSX2 and the disc. Packs for other regions of the game (not `SLUS-21346`) will
+not match.
+
+**Same-size files.** A PCSX2-named file exactly the size of the original
+replaces the game's pixels directly. This is how small edits such as the Xbox
+button prompts work. A larger file is loaded beside the original (see sizes
+below).
+
+### Enhancer ground tiles
+
+The ground tiles of the PC mod **ACZero Enhancer** (`custom.textures.zip`,
+release 0.24) are read as they are:
+
+```
+<pack>\...\terrain\...\0123456789ABCDEF.jpg
+```
+
+- 16 hex digits, `.jpg`, `.jpeg` or `.png`.
+- The file must be inside a folder called **`terrain`** (at any depth in the
+  pack). The map folder names in that zip (`m01a`, ...) don't matter.
+- Only the zip's `textures\terrain` folder is needed.
+
+The Enhancer's other images (menus, pad icons) use a different naming and are
+not read.
+
+## Finding the names you need
+
+To make your own replacement you need the name the game uses for that texture.
+
+- **The seen index** (off by default: `[graphics] record_seen_textures = 1`, or
+  the Textures tab): the game writes
+  `texture_replacements\_index\SLUS-21346_seen.csv`, one line per texture it
+  drew: the file name a pack would use (`name`), its kind (`pcsx2`, `region`,
+  `terrain`, `override`), its original size and format, and how often it was
+  drawn. Play the part of the game you care about, then look there.
+- **The game's texture dump** (F4 > Rendering > Textures > "Save textures to
+  texture_dumps (this session)") saves what the game draws as PNGs, so you can
+  *see* textures. Their names (`<hash>_<W>x<H>.png`) are **not** replacement
+  names: don't copy them into a pack. Use them to find a picture, then its name
+  in the seen index.
+- For testing, `PS2_TEXNAMES=names.txt` makes the game write every PCSX2 name
+  it computes, with the original size, to that file.
+
+## Image formats
+
+| Format | Where it works |
+|---|---|
+| PNG, 8 bits per channel, RGBA or RGB | everywhere |
+| JPEG (`.jpg`, `.jpeg`) | ground tiles only |
+| DDS, BMP, TGA, WebP and others | not read: convert to PNG |
+
+The file's contents must match its extension. Images may be up to 4096x4096.
+16-bit and interlaced PNGs have not been tried; save as 8-bit, not interlaced.
+
+## Sizes
+
+- A replacement must be **at least the original size** on both sides. A smaller
+  file is skipped.
+- Use **whole multiples** of the original with the same shape: **2x or 4x** is
+  recommended (a 32x32 texture gets a 64x64 or 128x128 file). Other sizes work,
+  but look softer.
+- **`texture_max_scale`** (F4 > Textures > HD texture detail: 1, 2 or 4;
+  default 4): files bigger than that multiple are shrunk while loading. You save
+  memory, not loading time. "Up to 2x" uses a quarter of the memory of 4x.
+- **`texture_budget_mb`** (F4 > Textures > HD texture memory; default 512 MB):
+  how much memory larger files may use. Only what is drawn is loaded; when the
+  budget is full, textures not drawn for a while are dropped and reloaded later.
+  A full PCSX2 pack would need about 16 GB if everything were loaded at once,
+  so don't raise the budget to "fit" a pack.
+
+## Alpha (transparency) and water
+
+On the PS2, alpha 128 means fully opaque. PCSX2 packs keep that convention, so
+their PNGs look half transparent in an image viewer. That is normal.
+
+- Read that way, raw alpha 127 or more counts as opaque and lower values are
+  doubled, so a PNG saved with ordinary 0..255 alpha would lose its
+  half-transparent edges.
+- The game therefore decides per file from its pixels. A pack can state the
+  convention in `pack.toml` (`alpha = "pcsx2-128"` or `"full-255"`), or fix it
+  for single files in an `[alpha_files]` section.
+- **Water masks.** On ground, alpha marks where water is. Ground tiles always
+  keep the game's own alpha, whatever the file holds, and so does any texture
+  whose original alpha is only a two-value mask. You can't move a shoreline
+  with a replacement.
+
+## Which pack wins: priority.txt
+
+When two packs hold the same name, one wins:
+
+1. folders listed in `texture_replacements\priority.txt`, first line highest;
+2. then `xbox-buttons`, if it is not listed;
+3. then every other folder, by name.
+
+```
+# my order (lines starting with # are notes)
+xbox-buttons
+ACZ-pack
+-old-test-pack
+```
+
+A line starting with `-` **disables** that pack.
+
+Within one pack, if the same name appears twice, the first by path wins.
+
+## pack.toml (optional)
+
+A pack may carry a `pack.toml` in its folder. Everything in it is optional:
+
+```toml
+name = "My HD aircraft"
+author = "your name"
+version = "1.2"
+source = "where you downloaded it"
+licence = "personal use only"
+alpha = "pcsx2-128"        # or "full-255"
+priority = 10              # a hint; priority.txt decides
+notes = "Needs the ground pack for the airbase."
+```
+
+The game shows it in the Textures tab and uses `alpha`, `priority` and
+`[alpha_files]`.
+
+## Switching packs while playing
+
+Use the Textures tab, or edit `priority.txt` or the pack folders while the game
+runs and press **Rescan packs**; no restart is needed. Larger textures change at
+once; same-size ones as the game reloads them.
+
+## Checking a pack
+
+`tools/texpacks/texpack_check.py` (Python 3, nothing to install) looks over the
+whole folder without changing it:
+
+```powershell
+python tools\texpacks\texpack_check.py texture_replacements
+```
+
+It reports, for each pack: the naming scheme, counts and formats; names the game
+won't recognise, with the reason and a suggested fix; wrong extensions, empty or
+damaged files; duplicates; which pack wins each clash under `priority.txt`;
+problems in `pack.toml`; an alpha hint from a sample of PNGs; and size checks
+(the scale of each file, wrong shapes, files above `texture_max_scale`). With the
+seen index present it also says how much of what you played has a replacement,
+weighted by how often it was drawn, and which frequent textures have none.
+
+Options: `--json` for machine-readable output, `--max-scale` and `--budget-mb`
+to match your settings, `--index FILE` for an index elsewhere. `--fix-names
+NEW_FOLDER` copies everything to a new folder and renames the files it can fix
+there (copy suffixes like ` (1)`, short `BITS`, ground tiles outside a
+`terrain` folder, a wrong extension). Your original folder is never changed.
+
+## Troubleshooting
+
+| What you see | Check |
+|---|---|
+| Nothing changes | F4 > Textures > Use replacement textures is on; the log shows `texrep: N replacements`; the pack is a folder inside `texture_replacements` |
+| Log shows 0 replacements | The names: run the checker |
+| Some textures stay original | The pack doesn't have them (the seen index shows what's missing), or the file is smaller than the original |
+| Your edit loses to another pack | List your pack first in `priority.txt` |
+| Textures sharpen a moment late, or stutter | Normal while loading; try HD texture detail "Up to 2x" and restart |
+| Memory runs short | Lower HD texture memory, or "Up to 2x" |
+| Hard or dark edges on an edited image | The PNG uses 0..255 alpha; see Alpha |
+| `could not read` in the log | Damaged file, or JPEG data in a `.png`: run the checker |
+
+## Legal and credits
+
+- Packs contain artwork derived from the game (Bandai Namco). **Don't
+  redistribute game artwork**, including through this project; don't commit
+  packs to a repository or attach them to bug reports.
+- Packs are personal-use downloads from their authors. Follow each author's
+  terms, and credit pack authors when you mention or show their work.
+- Optional packs already credited in `NOTICE` (get them from their authors):
+  the ACZero Enhancer ground tiles by MrHammerhed, the OstrichMods Ace Combat PS2
+  Trilogy HD HUD pack (not tested with this port), the Xbox Switch Buttons for
+  Ace Combat Zero, and a community PCSX2 HD pack for the game.

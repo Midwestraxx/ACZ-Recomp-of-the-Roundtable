@@ -1,5 +1,6 @@
 #include "ps2_runtime.h"
 #include "ps2_hook.h"
+#include "ps2_game.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -586,6 +587,10 @@ static int selftest_hook(ps2_ctx *ctx, void *user) {
 
 void ps2_hook_selftest_attach(void);
 void ps2_hook_selftest_attach(void) {
+    if (!PS2_GAME_AC5) {
+        ps2_log("hook: the self-test target is an AC5 function; skipped");
+        return;
+    }
     if (ps2_hook_before(0x0011DB30u, selftest_hook, NULL, 0,
                         "hook-selftest") > 0)
         ps2_log("hook: self-test attached to 0011DB30");
