@@ -10,6 +10,18 @@ The game's main CPU code isn't emulated. A Python tool reads the original execut
 
 There's no game code or assets in this repo. You bring your own copy of the game and the recompiler builds the C code from it on your machine, which is why `generated-zero/` is in `.gitignore`.
 
+## Documentation
+
+| To... | Read |
+| --- | --- |
+| Set up and build the game | [docs/SETUP.md](docs/SETUP.md) (the short way is below) |
+| Add HD texture packs | [docs/TEXTURE_PACKS.md](docs/TEXTURE_PACKS.md) |
+| See what changed | [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) |
+| Check that no game material is included | [docs/CONTENT_AUDIT.md](docs/CONTENT_AUDIT.md) |
+| Write a mod | [mods/README.md](mods/README.md) |
+| Contribute code | [CODING_RULES.md](CODING_RULES.md) |
+| Credits and licences | [NOTICE](NOTICE), [LICENSE](LICENSE) |
+
 ## Credit: this is built on someone else's work
 
 This project is a derivative of **[ps2recomp: Ace Combat 5](https://github.com/sal063/Ace-Combat-5-Static-recompilation)** by **sal063** (GitHub: [sal063](https://github.com/sal063)), released under the Apache License 2.0. Nearly everything that makes this work comes from that project: the recompiler (`tools/ps2recomp/`), the VU1 recompiler, the runtime that stands in for the PS2 (GS on Vulkan, VU, SPU2, IPU, IOP, memory cards, pads), the native renderer, the settings menu, the mod layer, and the build system. Without it, this port would not exist.
