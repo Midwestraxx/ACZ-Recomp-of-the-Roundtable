@@ -1037,13 +1037,30 @@ void tab_textures() {
         if (rep.terrain_files)
             ImGui::Text("%u ground tiles, %u seen in game", rep.terrain_files,
                         rep.terrain_matched);
-        if (ImGui::SliderInt("HD texture memory", &ps2_cfg.texture_budget_mb, 0, 2048,
-                             "%d MB"))
-            changed(0);
-        help("The most graphics memory used for replacements larger than the original. "
-             "On this kind of graphics chip it comes out of the computer's own memory. "
-             "When full, textures not drawn for a few seconds make room; anything that "
-             "still does not fit is drawn with the original. 0 turns larger ones off.");
+        {   bool autob = ps2_cfg.texture_budget_mb < 0;
+            if (ImGui::Checkbox("Automatic HD texture memory", &autob)) {
+                ps2_cfg.texture_budget_mb = autob ? -1 : ps2_texhd_auto_budget_mb();
+                changed(0);
+            }
+            help("Uses most of the graphics card's own memory for replacements larger "
+                 "than the original: all but 2 GB or a fifth, whichever is larger. "
+                 "Integrated graphics share the computer's memory, so they get a quarter "
+                 "of it, at most 2 GB. Untick to set the amount yourself.");
+            if (autob) {
+                ImGui::Text("HD texture memory: %d MB (graphics memory %u MB%s)",
+                            ps2_texhd_auto_budget_mb(), ps2_texhd_vram_mb,
+                            ps2_texhd_vram_shared ? ", shared" : "");
+            } else {
+                if (ImGui::SliderInt("HD texture memory", &ps2_cfg.texture_budget_mb, 0,
+                                     16384, "%d MB"))
+                    changed(0);
+                help("The most graphics memory used for replacements larger than the "
+                     "original. On integrated graphics it comes out of the computer's own "
+                     "memory. When full, textures not drawn for a few seconds make room; "
+                     "anything that still does not fit is drawn with the original. "
+                     "0 turns larger ones off.");
+            }
+        }
         {
             const char *sizes[] = { "Original size", "Up to 2x", "Up to 4x (full)" };
             int sel = ps2_cfg.texture_max_scale >= 4 ? 2

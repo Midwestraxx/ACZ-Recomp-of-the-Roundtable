@@ -117,11 +117,15 @@ The file's contents must match its extension. Images may be up to 4096x4096.
 - **`texture_max_scale`** (F4 > Textures > HD texture detail: 1, 2 or 4;
   default 4): files bigger than that multiple are shrunk while loading. You save
   memory, not loading time. "Up to 2x" uses a quarter of the memory of 4x.
-- **`texture_budget_mb`** (F4 > Textures > HD texture memory; default 512 MB):
-  how much memory larger files may use. Only what is drawn is loaded; when the
-  budget is full, textures not drawn for a while are dropped and reloaded later.
-  A full PCSX2 pack would need about 16 GB if everything were loaded at once,
-  so don't raise the budget to "fit" a pack.
+- **`texture_budget_mb`** (F4 > Textures > Automatic HD texture memory; default
+  automatic, `-1`): how much graphics memory larger files may use. Automatic is
+  the card's memory less 2 GB or a fifth, whichever is larger (about 13 GB on a
+  16 GB card); integrated graphics, which share the computer's memory, get a
+  quarter of it, at most 2 GB. Untick it to set an amount. Only what is drawn is
+  loaded; when the budget is full, textures not drawn for a while are dropped
+  and reloaded later (the original shows until they return), so a larger budget
+  means fewer reloads. A full PCSX2 pack would need about 16 GB if everything
+  were loaded at once; it does not need to fit.
 
 ## Alpha (transparency) and water
 

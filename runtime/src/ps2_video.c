@@ -1503,6 +1503,25 @@ static int vk_init(void) {
                 VK_VERSION_PATCH(pr.apiVersion));
     }
     vkGetPhysicalDeviceMemoryProperties(phys, &memprops);
+    {   /* For the automatic HD texture memory (texture_budget_mb = -1). */
+        VkPhysicalDeviceProperties pr;
+        VkDeviceSize vram = 0;
+        vkGetPhysicalDeviceProperties(phys, &pr);
+        for (u32 i = 0; i < memprops.memoryHeapCount; i++)
+            if ((memprops.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+                && memprops.memoryHeaps[i].size > vram)
+                vram = memprops.memoryHeaps[i].size;
+        ps2_texhd_vram_mb = (u32)(vram >> 20);
+        ps2_texhd_vram_shared = pr.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+        if (ps2_cfg.texture_budget_mb < 0)
+            ps2_log("vk: graphics memory %u MB%s; HD texture memory automatic: %d MB",
+                    ps2_texhd_vram_mb, ps2_texhd_vram_shared ? " (shared, integrated)" : "",
+                    ps2_texhd_auto_budget_mb());
+        else
+            ps2_log("vk: graphics memory %u MB%s; HD texture memory set to %d MB",
+                    ps2_texhd_vram_mb, ps2_texhd_vram_shared ? " (shared, integrated)" : "",
+                    ps2_cfg.texture_budget_mb);
+    }
 
     nq = 16;
     vkGetPhysicalDeviceQueueFamilyProperties(phys, &nq, qprops);

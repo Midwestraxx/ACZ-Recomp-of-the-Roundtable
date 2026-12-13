@@ -108,11 +108,35 @@ static int env_int(const char *name, int fallback) {
     return e && *e ? atoi(e) : fallback;
 }
 
+u32 ps2_texhd_vram_mb;
+int ps2_texhd_vram_shared;
+
+/* Automatic budget. A card with its own memory: all of it but a reserve for
+ * the game's render targets, the desktop and other programs (2 GB or a fifth,
+ * whichever is larger). Integrated graphics share the computer's memory: a
+ * quarter of what they report, at most 2 GB. 512 MB until the size is known.
+ * Pixels are freed once on the GPU, so this is graphics memory only; an
+ * allocation that fails anyway leaves that texture drawn at its original size. */
+int ps2_texhd_auto_budget_mb(void) {
+    u32 v = ps2_texhd_vram_mb, mb, reserve;
+    if (!v) return 512;
+    if (ps2_texhd_vram_shared) {
+        mb = v / 4u > 2048u ? 2048u : v / 4u;
+    } else {
+        reserve = v / 5u > 2048u ? v / 5u : 2048u;
+        mb = v > reserve ? v - reserve : 0u;
+    }
+    if (mb < 256u) mb = 256u;
+    if (mb > 16384u) mb = 16384u;
+    return (int)mb;
+}
+
 static size_t budget_bytes(void) {
     static int over = -2;
     if (over == -2) over = env_int("PS2_TEXREP_BUDGET_MB", -1);
     int mb = over >= 0 ? over : ps2_cfg.texture_budget_mb;
-    return (size_t)(mb < 0 ? 0 : mb) << 20;
+    if (mb < 0) mb = ps2_texhd_auto_budget_mb();
+    return (size_t)mb << 20;
 }
 
 static u32 max_scale(void) {

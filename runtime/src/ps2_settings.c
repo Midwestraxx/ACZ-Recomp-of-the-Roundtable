@@ -224,7 +224,7 @@ void ps2_settings_defaults(ps2_settings *s) {
     s->small_date_copies = 0;
     s->skip_tex_decode = 0;
     s->ao = 1;
-    s->ao_strength = 0.4f;
+    s->ao_strength = 0.35f;
     for (int m = 0; m <= PS2_AO_MISSIONS; m++) s->ao_mission[m] = 1.0f;
     /* Valley of the Kings and the mission after it flicker with the full
      * occlusion (steep, noisy rock): a milder one by default. */
@@ -232,7 +232,7 @@ void ps2_settings_defaults(ps2_settings *s) {
     s->aircraft_shine = 1.0f;
     s->floor_glints = 1.0f;
     s->texture_replacements = 1;
-    s->texture_budget_mb = 512;
+    s->texture_budget_mb = -1;   /* automatic, from the graphics card's memory */
     s->texture_max_scale = 4;
     s->record_seen_textures = 0;
     s->texture_pack_autoscan = 0;
@@ -246,9 +246,10 @@ void ps2_settings_defaults(ps2_settings *s) {
      * picture in whichever shape that option has. */
     s->game_169 = 1;
     s->aspect = PS2_ASPECT_AUTO;
-    /* Release defaults: Medium (2x, bilinear scaling), borderless
-     * fullscreen, normal debanding and the replay jet fix. */
-    ps2_settings_apply_preset(s, PS2_PRESET_MEDIUM);
+    /* Release defaults: High (3x, 8x anisotropic, sharp-bilinear scaling,
+     * sharpen 0.2), borderless fullscreen, normal debanding and the replay
+     * jet fix. */
+    ps2_settings_apply_preset(s, PS2_PRESET_HIGH);
     s->window_mode = PS2_WIN_BORDERLESS;
     s->deband = 1;
     s->jet_replay_fix = 1;
@@ -298,7 +299,7 @@ static void sanitize(ps2_settings *s) {
     s->aircraft_shine = clampf(s->aircraft_shine, 1.0f, 3.0f);
     s->floor_glints = clampf(s->floor_glints, 1.0f, 3.0f);
     s->texture_replacements = clampi(s->texture_replacements, 0, 1);
-    s->texture_budget_mb = clampi(s->texture_budget_mb, 0, 4096);
+    s->texture_budget_mb = clampi(s->texture_budget_mb, -1, 16384);
     s->texture_max_scale = clampi(s->texture_max_scale, 1, 4);
     s->record_seen_textures = clampi(s->record_seen_textures, 0, 1);
     s->texture_pack_autoscan = clampi(s->texture_pack_autoscan, 0, 1);
@@ -377,7 +378,7 @@ static const cfg_field fields[] = {
     FI("graphics", "texture_replacements", texture_replacements,
        "1 use the files in texture_replacements"),
     FI("graphics", "texture_budget_mb", texture_budget_mb,
-       "memory for replacements larger than the original, 0..4096 MB; 0 off"),
+       "memory for replacements larger than the original: -1 automatic (most of the graphics card's memory), 0 off, or 1..16384 MB"),
     FI("graphics", "texture_max_scale", texture_max_scale,
        "shrink larger replacements to this many times the original: 1, 2 or 4"),
     FI("graphics", "record_seen_textures", record_seen_textures,
