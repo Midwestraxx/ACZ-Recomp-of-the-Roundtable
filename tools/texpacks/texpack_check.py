@@ -1095,10 +1095,16 @@ def fix_names(src, dest, plan, out=sys.stdout):
 # ------------------------------------------------------------------ main ----
 
 def default_folder():
+    """The game reads texture_replacements in the folder it starts from: the
+    one with AceCombatZero.exe.  That is build\\aczero after Setup-ACZero.bat,
+    and the repository root after a build by hand."""
     if os.path.isdir('texture_replacements'):
         return 'texture_replacements'
-    here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(here, '..', '..', 'texture_replacements')
+    repo = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+    setup_game = os.path.join(repo, 'build', 'aczero')
+    if os.path.isfile(os.path.join(setup_game, 'AceCombatZero.exe')):
+        return os.path.join(setup_game, 'texture_replacements')
+    return os.path.join(repo, 'texture_replacements')
 
 
 def main(argv=None):

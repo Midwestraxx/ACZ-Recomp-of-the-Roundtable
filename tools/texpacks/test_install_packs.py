@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -159,6 +160,120 @@ class Install(unittest.TestCase):
         code, out = run([self.src], self.dest)
         self.assertEqual(code, 1)
         self.assertIn('not used', out)
+
+    def buttons_addon(self):
+        """A stand-in for the Xbox & Switch Buttons addon: the real pictures are
+        not in the repository, so the known hashes are pointed at made-up bytes."""
+        import hashlib
+        xb = ip.xb
+        view, x_icon, sheet = b'view icon', b'x icon', b'1x hud sheet'
+        select_n, square_n = sorted(xb.MODERN_SWAP)
+        sheet_n = 'd00645d18395b834-c3c4161ae78bdabb-00002214'
+        sha = lambda d: hashlib.sha256(d).hexdigest()
+        patches = [mock.patch.object(xb, 'ICONS', {sha(view): select_n, sha(x_icon): square_n}),
+                   mock.patch.object(xb, 'LEFT_OUT', {sha(sheet): 'the HUD sheet'})]
+        for pt in patches:
+            pt.start()
+            self.addCleanup(pt.stop)
+        # Same names in both styles; the folders are named the other way round
+        # on purpose: the bytes decide, not the folder or the name.
+        self.write('Xbox_Switch_Buttons.zip', zip_bytes({
+            'Xbone/%s.png' % square_n: view, 'Xbone/%s.png' % select_n: x_icon,
+            'Xbone/%s.png' % sheet_n: sheet,
+            'Switch/%s.png' % select_n: b'switch minus', 'Switch/%s.png' % square_n: b'switch y'}))
+        return select_n, square_n, view, x_icon
+
+    def test_xbox_buttons_by_their_bytes(self):
+        select_n, square_n, view, x_icon = self.buttons_addon()
+        code, out = run([self.src], self.dest)
+        self.assertEqual(code, 0)
+        self.assertEqual(tree(self.dest), {
+            'xbox-buttons/%s.png' % select_n: view, 'xbox-buttons/%s.png' % square_n: x_icon,
+            'xbox-buttons/layout-modern/%s.png' % square_n: view,
+            'xbox-buttons/layout-modern/%s.png' % select_n: x_icon})
+        self.assertIn('another button style 2', out)
+        self.assertIn('the HUD sheet 1', out)
+        self.assertNotIn('result line', out)        # no ACZ-pack, so no strip
+
+    def test_result_strip_needs_the_right_picture(self):
+        self.buttons_addon()
+        strip = os.path.join(self.dest, 'ACZ-pack', ip.xb.STRIP + '.png')
+        os.makedirs(os.path.dirname(strip))
+        with open(strip, 'wb') as f:
+            f.write(b'some other picture')
+        code, out = run([self.src], self.dest)
+        self.assertIn("is the one from PhantomPhanatic's pack", out)
+        self.assertFalse(os.path.exists(os.path.join(self.dest, 'xbox-buttons', ip.xb.STRIP + '.png')))
+
+    def test_xbox_buttons_new_version_by_folder(self):
+        # A later version of the addon with redrawn pictures: no known hash,
+        # so the Xbox folder and the prompt names decide.
+        select_n, square_n = sorted(ip.xb.MODERN_SWAP)
+        sheet_n = 'd00645d18395b834-c3c4161ae78bdabb-00002214'
+        self.write('Xbox Switch Buttons v2.zip', zip_bytes({
+            'Xbox Series/%s.png' % select_n: b'new view', 'Xbox Series/%s.png' % square_n: b'new x',
+            'Xbox Series/%s.png' % sheet_n: b'sheet',
+            'Switch/%s.png' % select_n: b'minus'}))
+        code, out = run([self.src], self.dest)
+        self.assertIn('not the known version', out)
+        self.assertEqual(tree(self.dest), {
+            'xbox-buttons/%s.png' % select_n: b'new view', 'xbox-buttons/%s.png' % square_n: b'new x',
+            'xbox-buttons/layout-modern/%s.png' % square_n: b'new view',
+            'xbox-buttons/layout-modern/%s.png' % select_n: b'new x'})
+
+    def test_result_strip_from_a_renamed_pack(self):
+        self.buttons_addon()
+        strip = os.path.join(self.dest, 'ACZ-pack-v2', 'sub', ip.xb.STRIP + '.png')
+        os.makedirs(os.path.dirname(strip))
+        with open(strip, 'wb') as f:
+            f.write(b'picture')
+        import hashlib
+        with mock.patch.object(ip.xb, 'STRIP_SHA256', hashlib.sha256(b'picture').hexdigest()), \
+                mock.patch.object(ip.xb, 'strip_missing', lambda: None), \
+                mock.patch.object(ip.xb, 'make_result_strips') as make:
+            run([self.src], self.dest)
+        self.assertEqual(make.call_args[0][0], strip)
+
+    @unittest.skipUnless(ip.find_7z() and ip.find_7z()[0] == '7z', 'needs 7-Zip')
+    def test_xbox_buttons_from_7z(self):
+        # The addon ships as a .7z in which every file is needed for the hash
+        # check; the installer must not then ask 7-Zip for an empty list.
+        select_n, square_n, view, x_icon = self.buttons_addon()
+        os.remove(os.path.join(self.src, 'Xbox_Switch_Buttons.zip'))
+        stage = os.path.join(self.tmp, 'stage', 'Xbox & Switch Buttons')
+        for sub, name, data in (('Xbone', select_n, view), ('Xbone', square_n, x_icon),
+                                ('Switch', select_n, b'switch minus')):
+            os.makedirs(os.path.join(stage, sub), exist_ok=True)
+            with open(os.path.join(stage, sub, name + '.png'), 'wb') as f:
+                f.write(data)
+        subprocess.run([ip.find_7z()[1], 'a', '-bd', os.path.join(self.src, 'Xbox_Switch_Buttons.7z'),
+                        'Xbox & Switch Buttons'], cwd=os.path.join(self.tmp, 'stage'),
+                       stdout=subprocess.DEVNULL, check=True)
+        code, out = run([self.src], self.dest)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(read(os.path.join(self.dest, 'xbox-buttons', select_n + '.png')), view)
+        self.assertEqual(read(os.path.join(self.dest, 'xbox-buttons', 'layout-modern',
+                                           square_n + '.png')), view)
+
+    @unittest.skipIf(ip.xb.strip_missing(), 'needs Pillow and the Windows fonts')
+    def test_result_strip_drawn(self):
+        from PIL import Image
+        import hashlib
+        self.buttons_addon()
+        strip = os.path.join(self.dest, 'ACZ-pack', ip.xb.STRIP + '.png')
+        os.makedirs(os.path.dirname(strip))
+        Image.new('RGBA', (2048, 256), (200, 180, 90, 128)).save(strip)
+        with mock.patch.object(ip.xb, 'STRIP_SHA256', hashlib.sha256(read(strip)).hexdigest()):
+            code, out = run([self.src], self.dest)
+            again = run([self.src], self.dest)[1]
+        self.assertIn('drawn from ACZ-pack', out)
+        self.assertIn('already there', again)
+        for sub in ('', 'layout-modern/'):
+            im = Image.open(os.path.join(self.dest, 'xbox-buttons', sub + ip.xb.STRIP + '.png'))
+            self.assertEqual(im.size, (2048, 256))
+        classic = read(os.path.join(self.dest, 'xbox-buttons', ip.xb.STRIP + '.png'))
+        modern = read(os.path.join(self.dest, 'xbox-buttons', 'layout-modern', ip.xb.STRIP + '.png'))
+        self.assertNotEqual(classic, modern)
 
     @unittest.skipUnless(ip.find_7z() and ip.find_7z()[0] == '7z', 'needs 7-Zip')
     def test_7z(self):

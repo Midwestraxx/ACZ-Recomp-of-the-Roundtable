@@ -29,6 +29,13 @@ Where the files go, inside --dest (default: texture_replacements):
     ACZ(SLUS-21346).7z, or its unpacked ACZ-SLUS-21346 folder, becomes ACZ-pack)
   * other PCSX2 files: a pack named after the folder that holds them
     ('For OstrichMods' becomes hud-upgrade-weapon-diagrams)
+  * the Xbox pictures of the ModDB addon "Xbox & Switch Buttons for Ace
+    Combat Zero" (recognised by their bytes, see xbox_buttons.py): the pack
+    xbox-buttons, with the Square and Select prompts swapped in its
+    layout-modern folder.  The addon's other button style (Switch) is left
+    out.  When xbox-buttons and PhantomPhanatic's
+    ACZ-pack are both installed, the mission-result line is drawn with Xbox
+    icons from ACZ-pack's own picture (needs Pillow).
 
 A file already in place with the same bytes is skipped.  A file in place with
 different bytes is kept, and reported, unless --replace is given.  Nothing is
@@ -37,7 +44,7 @@ priority.txt; change the order in the game's settings menu (Textures tab).
 
 .zip is read with Python itself.  .7z and .rar need one of: 7-Zip (7z.exe on
 PATH or in Program Files), Windows 10/11's own tar.exe, or 7z from MSYS2.
-Python 3 standard library only.
+Python 3 standard library only, except Pillow for the result line.
 """
 import argparse
 import hashlib
@@ -50,6 +57,7 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import xbox_buttons as xb  # noqa: E402
 from texpack_check import (COPY_SUFFIX, default_folder, in_terrain_folder,  # noqa: E402
                            parse_pcsx2, terrain_hash)
 
@@ -315,7 +323,36 @@ class Installer:
             else:
                 ext = os.path.splitext(parts[-1])[1].lower() or '(none)'
                 ignored[ext] = ignored.get(ext, 0) + 1
-        placed = [(GROUND, rel, n) for rel, n in ground] + place_pcsx2(pcsx2, label)
+        buttons, copies, files = [], set(), None
+        cands = [(parts, n) for parts, n in pcsx2 if xb.is_candidate(parts[-1])]
+        total = sum(sizes.get(n) or 0 for n in sizes)
+        if cands and total <= 64 << 20:     # the addon is tiny; big packs are not it
+            files = fetch([n for _, n in cands])
+            hashes = {n: xb.sha256(files[n]) for _, n in cands if n in files}
+            known = any(h in xb.ICONS for h in hashes.values())
+            # A changed version of the addon: its pictures are new, but its
+            # Xbox folder and the prompt names stay.  Go by folder and name.
+            by_folder = not known and any(xb.is_xbox_folder(parts) for parts, _ in cands)
+            if by_folder:
+                self.log('  %s: Xbox button pictures that are not the known version of the addon; '
+                         'installed by their folder and names' % shown)
+            if known or by_folder:
+                for parts, n in cands:
+                    h = hashes.get(n)
+                    stem = os.path.splitext(parts[-1])[0].lower()
+                    if by_folder and xb.is_xbox_folder(parts) and stem in xb.ICONS.values():
+                        h = next(k for k, v in xb.ICONS.items() if v == stem)
+                    if h in xb.ICONS:
+                        name = xb.ICONS[h]
+                        buttons.append((xb.PACK, [name + '.png'], n))
+                        if name in xb.MODERN_SWAP:
+                            buttons.append((xb.PACK, [xb.MODERN, xb.MODERN_SWAP[name] + '.png'], n))
+                            copies.add(n)
+                    else:
+                        why = xb.LEFT_OUT.get(h, 'another button style')
+                        ignored[why] = ignored.get(why, 0) + 1
+                pcsx2 = [(parts, n) for parts, n in pcsx2 if not xb.is_candidate(parts[-1])]
+        placed = [(GROUND, rel, n) for rel, n in ground] + place_pcsx2(pcsx2, label) + buttons
         summary = {}
         for pack, _, _ in placed:
             summary[pack] = summary.get(pack, 0) + 1
@@ -344,10 +381,14 @@ class Installer:
                          '%.1f GB free; skipped' % (need / 2**30, free / 2**30))
                 self.totals['skipped'] = self.totals.get('skipped', 0) + len(want)
                 return
-        files = fetch(want)
+        got = dict(files or {})
+        rest = [n for n in want if n not in got]
+        if rest:                            # 7-Zip refuses an empty list
+            got.update(fetch(rest))
+        files = got
         for pack, rel, n in ([] if self.dry else placed):
             if n in files:
-                self.put(pack, rel, files[n], shown, move=extracted)
+                self.put(pack, rel, files[n], shown, move=extracted and n not in copies)
         for n in nested:
             if n in files:
                 self.archive(files[n], '%s > %s' % (shown, n))
@@ -419,6 +460,57 @@ def file_sha1(path):
     return h.hexdigest()
 
 
+def strip_sources(dest):
+    """[(pack, path)] of every installed copy of the mission-result picture,
+    whatever the pack folder is called; PhantomPhanatic's pack first."""
+    found = []
+    try:
+        packs = sorted(os.listdir(dest), key=lambda p: (p != xb.STRIP_SOURCE_PACK, p.lower()))
+    except OSError:
+        return found
+    for pack in packs:
+        if pack.startswith(('_', '.')) or pack == xb.PACK:
+            continue
+        for r, dirs, fs in os.walk(os.path.join(dest, pack)):
+            dirs[:] = [d for d in dirs if not d.startswith(('_', '.'))]
+            for f in fs:
+                if f.lower() == xb.STRIP + '.png':
+                    found.append((pack, os.path.join(r, f)))
+    return found
+
+
+def result_strip(dest, dry, replace, inst):
+    """Draw the Xbox mission-result line when xbox-buttons and PhantomPhanatic's
+    picture of that line (in whatever pack folder) are both there."""
+    have_buttons = (os.path.isdir(os.path.join(dest, xb.PACK))
+                    or any(k.startswith(xb.PACK + '/') for k in inst.planned))
+    sources = strip_sources(dest)
+    if not have_buttons or not sources:
+        return
+    print('Xbox mission-result line:')
+    match = [(pack, path) for pack, path in sources if xb.sha256(path) == xb.STRIP_SHA256]
+    if not match:
+        print('  not made: no copy of %s.png (in %s) is the one from PhantomPhanatic\'s pack; '
+              'a newer version of that pack needs this tool updated'
+              % (xb.STRIP, ', '.join(sorted({p for p, _ in sources}))))
+        return
+    src_pack, src = match[0]
+    outs = [os.path.join(dest, xb.PACK, xb.STRIP + '.png'),
+            os.path.join(dest, xb.PACK, xb.MODERN, xb.STRIP + '.png')]
+    if all(os.path.isfile(o) for o in outs) and not replace:
+        print('  already there (use --replace to draw it again)')
+        return
+    why = xb.strip_missing()
+    if why:
+        print('  not made: %s' % why)
+        return
+    if dry:
+        print('  would be drawn from %s\\%s.png' % (src_pack, xb.STRIP))
+        return
+    xb.make_result_strips(src, outs[0], outs[1])
+    print('  drawn from %s\\%s.png (Classic and Modern)' % (src_pack, xb.STRIP))
+
+
 def listed_packs(dest):
     try:
         with open(os.path.join(dest, 'priority.txt'), encoding='utf-8') as f:
@@ -432,7 +524,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('sources', nargs='+', help='downloaded archives or folders')
     ap.add_argument('--dest', help='texture_replacements folder (default: '
-                    './texture_replacements, else the one next to this repository)')
+                    './texture_replacements, else the game folder\'s: build/aczero after '
+                    'Setup-ACZero.bat, the repository root after a build by hand)')
     ap.add_argument('--dry-run', action='store_true', help='show what would be installed')
     ap.add_argument('--replace', action='store_true',
                     help='overwrite installed files whose bytes differ')
@@ -448,6 +541,7 @@ def main(argv=None):
             inst.source(os.path.abspath(s))
     finally:
         inst.close()
+    result_strip(dest, a.dry_run, a.replace, inst)
     print()
     for pack, st in sorted(inst.per_pack.items()):
         print('  %-30s new %5d   already there %5d   kept (differs) %4d   replaced %4d'

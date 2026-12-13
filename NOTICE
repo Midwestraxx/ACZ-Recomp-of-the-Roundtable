@@ -73,7 +73,7 @@ redistribute them.
   The port can use them as they are. The same zip's "For OstrichMods" folder
   holds 18 weapon diagrams (the special-weapon pictures in the hangar) in
   PCSX2 names, made by that project as an add-on to the OstrichMods HUD pack;
-  the port can load them too (not yet seen in a test run). The zip's other
+  the port uses them too. The zip's other
   images are for the PC port and are not used. The tile naming method (64-bit FNV-1a of a tile's 4096
   original bytes) is described in that project's documentation and converter
   source; no code or files from it are in this repository. Its licence is
@@ -89,9 +89,13 @@ redistribute them.
   icons, squadron intro emblems and text) uses PCSX2 names the runtime reads.
   171 of those names are also in PhantomPhanatic's pack, drawn differently;
   the pack higher in priority.txt wins.
-- Xbox Switch Buttons for Ace Combat Zero (ModDB addon of that title; author and
-  link not recorded here): button images that can be placed in a texture_replacements
-  folder named xbox-buttons, which the runtime gives priority.
+- Xbox & Switch Buttons for Ace Combat Zero by highexplosiveautism (ModDB addon,
+  Xbox_Switch_Buttons.7z, licence listed as proprietary:
+  https://www.moddb.com/games/ace-combat-zero-the-belkan-war/addons/xbox-switch-buttons-for-ace-combat-zero):
+  button images that tools/texpacks/install_packs.py installs from the
+  player's own download into a texture_replacements folder named xbox-buttons,
+  which the runtime gives priority. None of its files are in this repository;
+  the installer knows them only by their SHA-256.
 - Ace Combat Zero HD texture pack for PCSX2 by PhantomPhanatic
   (ACZ(SLUS-21346).7z, folder SLUS-21346\replacements; published with the
   AC04 pack at

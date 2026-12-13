@@ -9,8 +9,10 @@ sizes they need, which pack wins, and checking a pack.
 
 ## Where packs go
 
-1. Make a folder called `texture_replacements` next to the repo's `README.md`
-   (the folder the game is started from). The environment variable
+1. Make a folder called `texture_replacements` in the game folder, the one
+   with `AceCombatZero.exe`: `build\aczero` after `Setup-ACZero.bat`, or the
+   repository root after a build by hand. `install_packs.py` and
+   `texpack_check.py` find it there by themselves. The environment variable
    `PS2_TEXREP_DIR` points the game somewhere else.
 2. Put **each pack in its own folder** inside it:
 
@@ -52,6 +54,7 @@ reorganised still installs:
 | PhantomPhanatic's `ACZ(SLUS-21346).7z` | `ACZ-pack` (3,562 files) |
 | Enhancer `custom.textures.zip` (GitHub release 0.24, or Nexus "Custom Textures 2.2"; also inside the Enhancer 0.23.6 release zip) | `ground-pack\textures\terrain` (16,868 tiles) and `hud-upgrade-weapon-diagrams` (18 hangar weapon diagrams) |
 | OstrichMods `Ace Combat Trilogy - HUD Upgrade.zip` (a zip inside a zip) | `hud-upgrade` (173 files; the AC04 and AC5 parts are left out) |
+| ModDB `Xbox_Switch_Buttons.7z` (Xbox & Switch Buttons for Ace Combat Zero) | `xbox-buttons` (5 Xbox prompts, recognised by their bytes; Square and Select swapped in `layout-modern`). The Switch-style pictures are left out |
 | PC-only mods (Enhancer plugins, FOV Adjust, the cutscene pack) | nothing: listed as not used |
 
 - `--dry-run` shows the result without writing anything.
@@ -61,6 +64,17 @@ reorganised still installs:
 - New packs go below the packs listed in `priority.txt`. `hud-upgrade` and
   `ACZ-pack` draw many of the same HUD pieces differently: put the one you
   prefer higher in F4 > Textures.
+- With `xbox-buttons` and `ACZ-pack` both installed, the installer also draws
+  the button prompts on the mission-result line with Xbox icons,
+  from `ACZ-pack`'s own picture of it, for both layouts. It checks that picture
+  is the one from PhantomPhanatic's pack first, and needs Pillow
+  (`python -m pip install pillow`); without it the rest still installs.
+- Renamed downloads and new versions: files are chosen by their own names and
+  folders, so a renamed archive or a new version of a pack still installs (a
+  pack folder may then be named after the new download). A new version of the
+  Xbox addon is recognised by its Xbox folder and prompt names. A new version
+  of PhantomPhanatic's pack with a changed result-line picture is reported,
+  and the Xbox result line is then not drawn until this tool is updated.
 - `.7z` and `.rar` need 7-Zip, or Windows 10/11's own `tar.exe` (found
   automatically). It works in a folder on the destination drive and needs
   about as much free space there as the files it installs (about 3.6 GB for
@@ -286,9 +300,10 @@ there (copy suffixes like ` (1)`, short `BITS`, ground tiles outside a
   - ACZero Enhancer ground tiles by Mr.Hammerhed, Edelweiß and contributors
     (`custom.textures.zip` from release 0.24, `textures\terrain` only):
     <https://github.com/MrHammerhed/ACZero_Enhancer/releases/tag/0.24>
-  - OstrichMods Ace Combat PS2 Trilogy HD HUD pack (not tested with this port):
+  - OstrichMods Ace Combat PS2 Trilogy HD HUD pack:
     <https://ostrichmods.com/trilogy.html>
-  - Xbox Switch Buttons for Ace Combat Zero (a ModDB addon).
+  - Xbox & Switch Buttons for Ace Combat Zero by highexplosiveautism (ModDB):
+    <https://www.moddb.com/games/ace-combat-zero-the-belkan-war/addons/xbox-switch-buttons-for-ace-combat-zero>
   - The 18 hangar weapon diagrams in the Enhancer zip's `For OstrichMods`
     folder (by the ACZero Enhancer project, as an add-on to the HUD pack).
   - The Enhancer on Nexus Mods:
