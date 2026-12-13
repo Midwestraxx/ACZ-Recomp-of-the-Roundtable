@@ -220,6 +220,43 @@ int main(void) {
     }
 
     {
+        /* graphics_auto: High on a card with its own memory, Medium on integrated
+         * graphics, re-picked at each start until a graphics option is changed. */
+        ps2_settings_defaults(&ps2_cfg);
+        CHECK(ps2_cfg.graphics_auto == 1, "a new install does not pick its graphics");
+        ps2_settings_set_gpu(1);
+        CHECK(ps2_cfg.preset == PS2_PRESET_MEDIUM && ps2_cfg.internal_res == 2,
+              "integrated graphics did not get Medium");
+        ps2_settings_set_gpu(0);
+        CHECK(ps2_cfg.preset == PS2_PRESET_HIGH && ps2_cfg.internal_res == 3,
+              "a graphics card did not get High");
+        ps2_settings_set_gpu(1);
+        ps2_settings_defaults(&ps2_cfg);
+        CHECK(ps2_cfg.preset == PS2_PRESET_MEDIUM && ps2_cfg.graphics_auto == 1,
+              "Reset on integrated graphics is not Medium");
+        ps2_settings_save();
+        ps2_settings_load();
+        ps2_settings_set_gpu(0);
+        CHECK(ps2_cfg.graphics_auto == 1 && ps2_cfg.preset == PS2_PRESET_HIGH,
+              "a saved automatic choice did not follow the graphics card");
+        ps2_cfg.internal_res = 4;
+        ps2_settings_save();
+        CHECK(ps2_cfg.graphics_auto == 0, "a changed graphics option kept the automatic choice");
+        ps2_settings_load();
+        ps2_settings_set_gpu(1);
+        CHECK(ps2_cfg.internal_res == 4 && ps2_cfg.graphics_auto == 0,
+              "a chosen setting was replaced by the automatic one");
+        FILE *f = fopen(ps2_settings_path(), "w");
+        fprintf(f, "[graphics]\ninternal_resolution = 1\n");
+        fclose(f);
+        ps2_settings_load();
+        ps2_settings_set_gpu(0);
+        CHECK(ps2_cfg.graphics_auto == 0 && ps2_cfg.internal_res == 1,
+              "a settings file without graphics_auto lost its graphics");
+        ps2_settings_set_gpu(0);         /* later defaults are a card's (High) */
+    }
+
+    {
         /* a file from before controller_layout existed, with the swap done by hand */
         ps2_settings a;
         ps2_settings_defaults(&a);

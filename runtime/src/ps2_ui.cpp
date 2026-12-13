@@ -564,12 +564,17 @@ void tab_quick() {
         }
         if (ImGui::Button(PRESETS[i].name, ImVec2(w, h))) {
             ps2_settings_apply_preset(&ps2_cfg, i);
+            ps2_cfg.graphics_auto = 0;
             changed(PS2_CFG_SAMPLER);
         }
         if (sel) ImGui::PopStyleColor(2);
         ImGui::SetItemTooltip("%s", PRESETS[i].blurb);
         if (i > PS2_PRESET_LOW) ImGui::SameLine();
     }
+    if (ps2_cfg.graphics_auto)
+        ImGui::TextWrapped("Chosen for this graphics chip at each start: High on a card with "
+                           "its own memory, Medium on integrated graphics. Picking a preset "
+                           "or changing a graphics option keeps your choice instead.");
     if (ps2_cfg.preset == PS2_PRESET_CUSTOM)
         ImGui::TextWrapped("Custom: options have been changed individually on the other tabs.");
     else

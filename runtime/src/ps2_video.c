@@ -1578,6 +1578,7 @@ static int vk_init(void) {
                     has_mem_budget = 1;
         ps2_texhd_vram_mb = (u32)(vram >> 20);
         ps2_texhd_vram_shared = pr.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+        ps2_settings_set_gpu(ps2_texhd_vram_shared);
         if (has_mem_budget) {
             VkDeviceSize b = 0, u = 0;
             mem_budget(&b, &u);

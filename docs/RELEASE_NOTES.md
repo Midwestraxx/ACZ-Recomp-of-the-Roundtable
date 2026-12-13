@@ -31,7 +31,8 @@ series of themed commits.
 - **Settings menu:** ambient occlusion (experimental) with fog fade, aircraft
   shine and floor glint sliders, debanding, texture dump and replacement
   (PCSX2-named packs, optional HD detail), and the **Timing** and **Trial**
-  tabs. A new install starts on the High preset (3x) in borderless
+  tabs. A new install starts on the High preset (3x) on a graphics card, Medium
+  (2x) on integrated graphics, in borderless
   fullscreen, with Normal debanding, ambient occlusion at 0.35 and the Replay
   jet fix on; the full list is in the README.
 - **Trial options:** smaller transparency copies, skipping repeated texture
