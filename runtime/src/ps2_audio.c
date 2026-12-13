@@ -178,6 +178,16 @@ void ps2_audio_start(void) {
 }
 
 int ps2_audio_running(void) { return audio_started; }
+
+/* Whether the game should mix for surround: 5.1 is chosen and nothing is known
+ * to stop it (before the sound starts, the setting alone decides).  Read on
+ * the game thread, so only a rough picture, like the status below. */
+int ps2_audio_surround_wanted(void) {
+    if (ps2_cfg.audio_output != 1) return 0;
+    if (!audio_started) return 1;
+    return upmix && !surround_failed
+        && !(dev_channels > 0 && dev_channels < PS2_UPMIX_CHANNELS);
+}
 void ps2_audio_stop(void) {
     if (!audio_started) return;
     SDL_DestroyAudioStream(audio_stream);

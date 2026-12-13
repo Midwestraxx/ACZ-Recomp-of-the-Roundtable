@@ -1207,6 +1207,21 @@ void tab_audio() {
          "set up for 5.1 or 7.1 speakers; with stereo speakers or headphones the sound stays "
          "stereo. Adds about 21 ms of delay. Changes at once.");
     ImGui::TextDisabled("Now: %s", ps2_audio_output_status());
+
+    ImGui::SeparatorText("The game's Sound option");
+    bool follow = ps2_cfg.game_sound_follow != 0;
+    if (ImGui::Checkbox("Match the game's Sound option", &follow)) {
+        ps2_cfg.game_sound_follow = follow;
+        changed(0);
+    }
+    help("Sets the Sound option in the game's own Options menu to Surround while the sound "
+         "goes out as 5.1, and to Stereo otherwise: at start, after a save is loaded, and "
+         "whenever the speakers above change. In Surround the game sends sound behind you "
+         "out of phase, which the 5.1 upmix turns into the rear speakers. A choice made in "
+         "the game's menu stays until the speakers change.");
+    static const char *const GAME_SOUND[] = { "Mono", "Stereo", "Surround" };
+    const int gs = ps2_zero_game_sound();
+    ImGui::TextDisabled("The game's option now: %s", gs >= 0 && gs <= 2 ? GAME_SOUND[gs] : "not set yet");
 }
 
 void tab_trial() {

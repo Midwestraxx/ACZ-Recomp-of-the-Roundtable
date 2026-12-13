@@ -261,6 +261,7 @@ void ps2_settings_defaults(ps2_settings *s) {
      * picture in whichever shape that option has. */
     s->game_169 = 1;
     s->aspect = PS2_ASPECT_AUTO;
+    s->game_sound_follow = 1;
     /* Release defaults: High (3x, 8x anisotropic, sharp-bilinear scaling,
      * sharpen 0.2), borderless fullscreen, normal debanding and the replay
      * jet fix. */
@@ -348,6 +349,7 @@ static void sanitize(ps2_settings *s) {
     s->pad_layout = clampi(s->pad_layout, PS2_LAYOUT_CLASSIC, PS2_LAYOUT_MODERN);
     s->debug_hotkeys = s->debug_hotkeys != 0;
     s->audio_output = clampi(s->audio_output, 0, 1);
+    s->game_sound_follow = s->game_sound_follow != 0;
     for (int a = 0; a < PS2_ACT_COUNT; a++)
         for (int k = 0; k < PS2_BIND_SLOTS; k++) {
             if (s->key[a][k] < 0 || s->key[a][k] >= SDL_SCANCODE_COUNT) s->key[a][k] = 0;
@@ -437,6 +439,8 @@ static const cfg_field fields[] = {
        "1 F6-F10 debugging keys: F6 graphics recording, F7 draw trace, F8 state capture, F9 frame capture, F10 counters"),
     FI("audio", "output", audio_output,
        "0 stereo, 1 5.1 surround upmixed from the stereo mix (only when the sound device has 6 or more channels)"),
+    FI("audio", "match_game_sound", game_sound_follow,
+       "1 set the game's own Sound option to Surround with 5.1 and to Stereo with stereo"),
     FF("analog", "deadzone", deadzone, "PCSX2 Analog Deadzone, both sticks, 0..1"),
     FF("analog", "axis_scale", axis_scale, "PCSX2 Analog Sensitivity, 0.01..2 (default 1.33)"),
     FF("analog", "button_deadzone", button_deadzone, "PCSX2 Button/Trigger Deadzone, 0..1"),
@@ -720,6 +724,7 @@ int ps2_settings_take_dirty(void) { return atomic_exchange(&cfg_dirty, 0); }
 
 void ps2_settings_apply_game_patches(void) {
     ps2_zero_aspect_field();
+    ps2_zero_sound_field();
 }
 
 float ps2_pad_axis_value(int raw, int positive) {

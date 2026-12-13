@@ -51,6 +51,8 @@ series of themed commits.
 - **Saves:** import an AC Zero save from a PCSX2 memory card with
   `tools/import_pcsx2_save.py` (JackerGamer, #23).
 - **Sound:** an optional 5.1 upmix (F4 > Audio, needs a 6-channel device),
+  with the game's own Sound option set to Surround for 5.1 and Stereo
+  otherwise (Match the game's Sound option),
   and a fix: the sound driver started in mono mode, so every sound was mono
   even with the game's Sound option on Surround.
 - **Setup:** `Setup-ACZero.bat` and `tools/setup/setup_aczero.py` build the

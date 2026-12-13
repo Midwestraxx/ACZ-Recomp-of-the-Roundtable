@@ -98,6 +98,7 @@ typedef struct ps2_settings {
     int   pad_layout;    /* PS2_LAYOUT_*: which swap the pad bindings carry */
     int   debug_hotkeys; /* F6-F10 debugging captures; off for players */
     int   audio_output;  /* 0 stereo, 1 5.1 upmix when the device has 6+ channels */
+    int   game_sound_follow; /* AC Zero: the game's Sound option follows audio_output */
     int   key[PS2_ACT_COUNT][PS2_BIND_SLOTS];
     int   pad[PS2_ACT_COUNT][PS2_BIND_SLOTS];
     float deadzone;
@@ -171,6 +172,14 @@ void ps2_zero_aspect_menu_pick(unsigned value);
 int  ps2_zero_game_wide(void);
 int  ps2_zero_start_169(void);      /* the setting, or PS2_GAME_169 */
 void ps2_zero_aspect_attach(void);  /* hooks the menu's setter (ps2_aspect.c) */
+
+/* AC Zero's own Sound option (Mono, Stereo, Surround), kept in step with the
+ * speaker setting; part of ps2_settings_apply_game_patches. */
+void ps2_zero_sound_field(void);
+void ps2_zero_sound_menu_pick(unsigned value);
+void ps2_zero_sound_attach(void);   /* hooks the menu's setter (ps2_aspect.c) */
+int  ps2_zero_game_sound(void);     /* the option now: 0 mono, 1 stereo, 2 surround, -1 */
+int  ps2_audio_surround_wanted(void);   /* ps2_audio.c */
 
 float ps2_pad_axis_value(int raw, int positive);
 void  ps2_pad_stick(float deadzone, float axis_scale, int invert, const float v[4],

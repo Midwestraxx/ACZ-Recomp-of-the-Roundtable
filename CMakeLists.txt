@@ -52,6 +52,7 @@ set(RUNTIME_SOURCES
     runtime/src/ps2_hw.c
     runtime/src/ps2_aspect.c
     runtime/src/ps2_aspect_rule.c
+    runtime/src/ps2_sound_rule.c
     runtime/src/ps2_jetfix.c
     runtime/src/ps2_mission.c
     runtime/src/ps2_gfxq.c

@@ -30,6 +30,7 @@ unsigned char *ps2_wic_load(const char *path, unsigned *w, unsigned *h) {
 
 /* ps2_settings.c runs this each field; the test has no guest memory. */
 void ps2_zero_aspect_field(void) {}
+void ps2_zero_sound_field(void) {}
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } } while (0)

@@ -14,6 +14,7 @@ subprocess.run(['gcc', '-std=gnu2x', '-O1', '-fno-strict-aliasing', '-fwrapv',
                 str(root / 'tools/settings_test.c'),
                 str(root / 'runtime/src/ps2_settings.c'),
                 str(root / 'runtime/src/ps2_aspect_rule.c'),
+                str(root / 'runtime/src/ps2_sound_rule.c'),
                 str(root / 'runtime/src/ps2_mission.c'),
                 '-lSDL3', '-lm', '-o', str(exe)], check=True)
 if ini.exists():

@@ -591,6 +591,7 @@ int main(int argc, char **argv) {
     ps2_mod_init();
     ps2_jetfix_attach();
     ps2_zero_aspect_attach();
+    ps2_zero_sound_attach();
     if (disc && ps2_vfs_open(disc) != 0)
         ps2_log("warning: no disc at '%s'; CDVD requests will fail", disc);
     ps2_mod_start();
