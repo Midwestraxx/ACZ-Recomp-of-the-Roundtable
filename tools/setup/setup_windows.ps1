@@ -105,8 +105,12 @@ Say "ok  build tools in $msys"
 Say ""
 
 # 2. The disc image, then the build
-while (-not $Iso -or -not (Test-Path -LiteralPath $Iso -PathType Leaf)) {
-    if ($Iso) { Say "Not found: $Iso" }
+while (-not $Iso -or -not (Test-Path -LiteralPath $Iso -PathType Leaf) -or $Iso -match '\.(zip|7z|rar)$') {
+    if ($Iso -match '\.(zip|7z|rar)$') {
+        Say "That is a compressed archive, not the disc image. Extract the .iso from it"
+        Say "first (a .zip: right-click > Extract All; a .7z or .rar: 7-Zip), then give"
+        Say "the .iso. Keep the .iso where it is afterwards: the game reads it each time."
+    } elseif ($Iso) { Say "Not found: $Iso" }
     $Iso = (Read-Host "Full path of your Ace Combat Zero (USA) ISO, or drag the ISO into this window, then press Enter").Trim('"', "'", ' ')
 }
 $setup = @('-u', "$repo\tools\setup\setup_aczero.py", '--iso', $Iso, '--msys2', $msys)

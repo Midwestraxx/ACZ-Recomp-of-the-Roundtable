@@ -148,8 +148,8 @@ void ps2_settings_set_pad_layout(ps2_settings *s, int layout) {
     s->pad_layout = layout;
 }
 
-/* A settings file written before controller_layout existed loads as Classic
- * even when its bindings were already swapped by hand. Read the layout off the
+/* A settings file written before controller_layout existed loads with the
+ * default layout whatever its bindings are. Read the layout off the
  * first binding slot of the three swapped pairs: all default means Classic, all
  * swapped means Modern, anything else keeps what the file said. */
 static void detect_pad_layout(ps2_settings *s) {
@@ -280,6 +280,8 @@ void ps2_settings_defaults(ps2_settings *s) {
     s->ui_scale = 1.0f;
     s->block_input_in_menu = 1;
     ps2_settings_default_bindings(s, 1, 1);
+    s->pad_layout = PS2_LAYOUT_CLASSIC;     /* the bindings above are the PS2 map */
+    ps2_settings_set_pad_layout(s, PS2_LAYOUT_MODERN);
     s->deadzone = 0.0f;
     s->axis_scale = 1.33f;
     s->button_deadzone = 0.0f;

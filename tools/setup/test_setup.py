@@ -147,6 +147,16 @@ class IsoTests(unittest.TestCase):
         with self.assertRaises(sa.IsoError):
             sa.Iso9660(p)
 
+    def test_archive_is_refused(self):
+        for head, name in ((b"PK\x03\x04", "ZIP"), (b"7z\xbc\xaf\x27\x1c", "7z"),
+                           (b"Rar!\x1a\x07\x00", "RAR")):
+            p = write_tmp(head + b"\0" * 100000)
+            self.paths.append(p)
+            with self.assertRaises(sa.SetupError) as cm:
+                sa.load_exe_from_iso(p)
+            self.assertIn("%s archive" % name, str(cm.exception))
+            self.assertIn("Extract", str(cm.exception))
+
     def test_wrong_region_message(self):
         p = self.iso({"SYSTEM.CNF": b"BOOT2 = cdrom0:\\SLES_999.99;1\r\n", "SLES_999.99": b"x"})
         with self.assertRaises(sa.SetupError) as cm:

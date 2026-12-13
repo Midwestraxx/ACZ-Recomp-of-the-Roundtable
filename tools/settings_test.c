@@ -153,9 +153,11 @@ int main(void) {
           && ps2_cfg.key[PS2_ACT_LS_UP][0] == SDL_SCANCODE_W && ps2_cfg.key[PS2_ACT_LS_UP][1] == SDL_SCANCODE_KP_8,
           "default keyboard map");
     CHECK(ps2_cfg.pad[PS2_ACT_CROSS][0] == PS2_PADBIND_BUTTON(SDL_GAMEPAD_BUTTON_SOUTH)
-          && ps2_cfg.pad[PS2_ACT_R2][0] == PS2_PADBIND_AXISDIR(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1)
+          && ps2_cfg.pad[PS2_ACT_R1][0] == PS2_PADBIND_AXISDIR(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1)
+          && ps2_cfg.pad[PS2_ACT_R2][0] == PS2_PADBIND_BUTTON(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)
+          && ps2_cfg.pad[PS2_ACT_SELECT][0] == PS2_PADBIND_BUTTON(SDL_GAMEPAD_BUTTON_WEST)
           && ps2_cfg.pad[PS2_ACT_LS_LEFT][0] == PS2_PADBIND_AXISDIR(SDL_GAMEPAD_AXIS_LEFTX, 0),
-          "default controller map");
+          "default controller map is not Modern");
     CHECK(ps2_cfg.debug_hotkeys == 0, "debugging keys are not off by default");
     {
         ps2_settings s;
@@ -163,17 +165,21 @@ int main(void) {
         const int l1 = s.pad[PS2_ACT_L1][0], l2 = s.pad[PS2_ACT_L2][0], r1 = s.pad[PS2_ACT_R1][0],
                   r2 = s.pad[PS2_ACT_R2][0], sq = s.pad[PS2_ACT_SQUARE][0], se = s.pad[PS2_ACT_SELECT][0],
                   cross = s.pad[PS2_ACT_CROSS][0];
-        CHECK(s.pad_layout == PS2_LAYOUT_CLASSIC, "default controller layout is not Classic");
+        CHECK(s.pad_layout == PS2_LAYOUT_MODERN, "default controller layout is not Modern");
         ps2_settings_set_pad_layout(&s, PS2_LAYOUT_MODERN);
-        CHECK(s.pad_layout == PS2_LAYOUT_MODERN && s.pad[PS2_ACT_L1][0] == l2 && s.pad[PS2_ACT_L2][0] == l1
+        CHECK(s.pad[PS2_ACT_L1][0] == l1, "picking Modern again swapped back");
+        ps2_settings_set_pad_layout(&s, PS2_LAYOUT_CLASSIC);
+        CHECK(s.pad_layout == PS2_LAYOUT_CLASSIC && s.pad[PS2_ACT_L1][0] == l2 && s.pad[PS2_ACT_L2][0] == l1
               && s.pad[PS2_ACT_R1][0] == r2 && s.pad[PS2_ACT_R2][0] == r1
               && s.pad[PS2_ACT_SQUARE][0] == se && s.pad[PS2_ACT_SELECT][0] == sq
-              && s.pad[PS2_ACT_CROSS][0] == cross, "Modern layout did not swap L1/L2, R1/R2, Square/Select");
+              && s.pad[PS2_ACT_CROSS][0] == cross, "Classic did not swap L1/L2, R1/R2, Square/Select back");
+        ps2_settings default_map;
+        memset(&default_map, 0, sizeof default_map);
+        ps2_settings_default_bindings(&default_map, 0, 1);
+        CHECK(!memcmp(s.pad, default_map.pad, sizeof s.pad), "Classic is not the PS2 map");
         ps2_settings_set_pad_layout(&s, PS2_LAYOUT_MODERN);
-        CHECK(s.pad[PS2_ACT_L1][0] == l2, "picking Modern twice swapped back");
-        ps2_settings_set_pad_layout(&s, PS2_LAYOUT_CLASSIC);
-        CHECK(s.pad_layout == PS2_LAYOUT_CLASSIC && s.pad[PS2_ACT_L1][0] == l1 && s.pad[PS2_ACT_R2][0] == r2
-              && s.pad[PS2_ACT_SQUARE][0] == sq, "Classic did not restore the PS2 layout");
+        CHECK(s.pad_layout == PS2_LAYOUT_MODERN && s.pad[PS2_ACT_L1][0] == l1 && s.pad[PS2_ACT_R2][0] == r2
+              && s.pad[PS2_ACT_SQUARE][0] == sq, "Modern did not come back");
     }
     CHECK(ps2_cfg.deadzone == 0.0f && ps2_cfg.axis_scale == 1.33f && ps2_cfg.button_deadzone == 0.0f
           && ps2_cfg.invert[0] == 0 && ps2_cfg.invert[1] == 0,

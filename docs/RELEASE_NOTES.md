@@ -46,7 +46,7 @@ series of themed commits.
 - **Textures tab:** keep the game's shading on ground-tile packs, and a flat
   pause-menu and radar shade for packs that show a grid there (both on).
 - **Controls:** analog L1/R1/L2/R2 (JackerGamer, upstream pull request #21),
-  Classic and Modern controller layouts, F12 screenshots, Esc asks before
+  Modern (default) and Classic controller layouts, F12 screenshots, Esc asks before
   quitting (JackerGamer, #20), debugging keys behind a setting.
 - **Saves:** import an AC Zero save from a PCSX2 memory card with
   `tools/import_pcsx2_save.py` (JackerGamer, #23).

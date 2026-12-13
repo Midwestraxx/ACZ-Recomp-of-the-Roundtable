@@ -5,6 +5,12 @@ current AMD, NVIDIA or Intel driver), your own disc image of the North American
 release (executable `SLUS_213.46`), an internet connection for the first run,
 and about 3 GB of free disk space.
 
+The disc image must be an extracted `.iso`. If it came in a `.zip`, `.7z` or
+`.rar`, extract it first (right-click > Extract All for a `.zip`; 7-Zip for the
+others); setup refuses an archive and asks again. Keep the `.iso` where it is
+after setup: the game reads it each time it starts. If you move it, put its
+new path on the first line of `disc_path.txt` next to `AceCombatZero.exe`.
+
 **Double-click `Setup-ACZero.bat`** in the repository folder. It:
 
 1. downloads the build tools into `.tools\msys64` inside this folder, if you do

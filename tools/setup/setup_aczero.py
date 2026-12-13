@@ -194,8 +194,32 @@ def read_boot_name(iso):
     return m.group(1).strip() if m else None
 
 
+# Compressed archives a disc image often comes in.  The game reads the disc
+# each time it starts, so the image has to be extracted, not read from these.
+ARCHIVES = ((b"PK\x03\x04", "ZIP"), (b"7z\xbc\xaf\x27\x1c", "7z"),
+            (b"Rar!\x1a\x07", "RAR"))
+
+
+def archive_kind(path):
+    """Name of the archive format `path` is in, or None."""
+    with open(path, "rb") as f:
+        head = f.read(8)
+    for magic, name in ARCHIVES:
+        if head.startswith(magic):
+            return name
+    return None
+
+
 def load_exe_from_iso(iso_path):
     """Return the verified bytes of SLUS_213.46 from the disc image."""
+    kind = archive_kind(iso_path)
+    if kind:
+        raise SetupError(
+            "%s is a %s archive, not a disc image. Extract the .iso from it "
+            "first (Windows can extract a ZIP with right-click > Extract All; "
+            "7z and RAR need 7-Zip), then give the path of the .iso. Keep "
+            "the .iso where it is afterwards: the game reads it each time it "
+            "starts." % (iso_path, kind))
     iso = Iso9660(iso_path)
     try:
         if iso.find(EXE_NAME) is None:
