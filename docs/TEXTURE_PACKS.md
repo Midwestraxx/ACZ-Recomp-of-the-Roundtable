@@ -248,4 +248,5 @@ there (copy suffixes like ` (1)`, short `BITS`, ground tiles outside a
 - Optional packs already credited in `NOTICE` (get them from their authors):
   the ACZero Enhancer ground tiles by MrHammerhed, the OstrichMods Ace Combat PS2
   Trilogy HD HUD pack (not tested with this port), the Xbox Switch Buttons for
-  Ace Combat Zero, and a community PCSX2 HD pack for the game.
+  Ace Combat Zero, and PhantomPhanatic's PCSX2 HD pack for the game
+  (`ACZ(SLUS-21346).7z`).

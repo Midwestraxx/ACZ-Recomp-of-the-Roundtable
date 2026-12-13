@@ -135,7 +135,7 @@ The settings menu has tabs for Display, Rendering, Post-processing, Keyboard, Co
 - **Trial tab (experimental)**: "Smaller transparency copies" and "Skip repeated texture conversion" (speed trials, matched on the routes tested only), both off, and "Fix jet jumping in replays" (on by default; found in one replay of one mission). Each change is written to the log with the time.
 - Debugging keys F6-F10 (graphics recording, draw trace, state and frame captures) are off unless "Debugging keys" is ticked on the Keyboard tab; the other developer tools are only in a developer build (`cmake -DPS2_DIAG=ON`).
 
-Replacement texture packs are optional, are not part of this repo and are never shared by it. If you download one (for example a community PCSX2 pack, or the ACZero Enhancer ground tiles), put it in its own folder inside `texture_replacements/`. [docs/TEXTURE_PACKS.md](docs/TEXTURE_PACKS.md) explains where packs go, the names and sizes they need, which pack wins, and how to check a pack with `tools/texpacks/texpack_check.py`; the credits are in `NOTICE`.
+Replacement texture packs are optional, are not part of this repo and are never shared by it. If you download one (for example PhantomPhanatic's PCSX2 pack, or the ACZero Enhancer ground tiles), put it in its own folder inside `texture_replacements/`. [docs/TEXTURE_PACKS.md](docs/TEXTURE_PACKS.md) explains where packs go, the names and sizes they need, which pack wins, and how to check a pack with `tools/texpacks/texpack_check.py`; the credits are in `NOTICE`.
 
 ## Known issues
 
