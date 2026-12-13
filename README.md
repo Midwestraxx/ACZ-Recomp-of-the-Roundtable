@@ -2,6 +2,12 @@
 
 A static recompilation of Ace Combat Zero, maintained by [Midwestraxx](https://github.com/Midwestraxx). An unofficial fan project: it is not made or endorsed by the game's publisher, and it contains no game code or assets. You need your own copy of the game.
 
+## Free, and only from here
+
+- **This project is free.** It is never sold. The only official source is <https://github.com/Midwestraxx/ACZ-Recomp-of-the-Roundtable>. If you paid for it, you were scammed; please report the seller to the site that sold it.
+- **Not affiliated with Bandai Namco.** Ace Combat is a trademark of Bandai Namco Entertainment; this project is not made, endorsed or supported by them. No game files are included: you need your own copy of the PS2 disc.
+- **Copies from anywhere else are not from this project.** Builds, installers or bundles from other sites may be modified or unsafe, and they get no support here.
+
 ## ps2recomp: Ace Combat Zero
 
 A static recompilation of **Ace Combat Zero: The Belkan War** (PS2, NTSC-U, SLUS-21346) for Windows.
@@ -135,7 +141,7 @@ The settings menu has tabs for Display, Rendering, Post-processing, Keyboard, Co
 - **Trial tab (experimental)**: "Smaller transparency copies" and "Skip repeated texture conversion" (speed trials, matched on the routes tested only), both off, and "Fix jet jumping in replays" (on by default; found in one replay of one mission). Each change is written to the log with the time.
 - Debugging keys F6-F10 (graphics recording, draw trace, state and frame captures) are off unless "Debugging keys" is ticked on the Keyboard tab; the other developer tools are only in a developer build (`cmake -DPS2_DIAG=ON`).
 
-Replacement texture packs are optional, are not part of this repo and are never shared by it. If you download one (for example PhantomPhanatic's PCSX2 pack, or the ACZero Enhancer ground tiles), put it in its own folder inside `texture_replacements/`. [docs/TEXTURE_PACKS.md](docs/TEXTURE_PACKS.md) explains where packs go, the names and sizes they need, which pack wins, and how to check a pack with `tools/texpacks/texpack_check.py`; the credits are in `NOTICE`.
+Replacement texture packs are optional, are not part of this repo and are never shared by it. If you download one (for example [PhantomPhanatic's PCSX2 pack](https://www.reddit.com/r/acecombat/comments/1h9ajb5/ac04_and_acz_hd_texture_packs/), or the ground tiles from [ACZero Enhancer](https://github.com/MrHammerhed/ACZero_Enhancer) release [0.24](https://github.com/MrHammerhed/ACZero_Enhancer/releases/tag/0.24)), put it in its own folder inside `texture_replacements/`. [docs/TEXTURE_PACKS.md](docs/TEXTURE_PACKS.md) explains where packs go, the names and sizes they need, which pack wins, and how to check a pack with `tools/texpacks/texpack_check.py`; the credits are in `NOTICE`.
 
 ## Known issues
 

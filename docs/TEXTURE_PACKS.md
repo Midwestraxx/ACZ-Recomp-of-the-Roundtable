@@ -246,7 +246,11 @@ there (copy suffixes like ` (1)`, short `BITS`, ground tiles outside a
 - Packs are personal-use downloads from their authors. Follow each author's
   terms, and credit pack authors when you mention or show their work.
 - Optional packs already credited in `NOTICE` (get them from their authors):
-  the ACZero Enhancer ground tiles by MrHammerhed, the OstrichMods Ace Combat PS2
-  Trilogy HD HUD pack (not tested with this port), the Xbox Switch Buttons for
-  Ace Combat Zero, and PhantomPhanatic's PCSX2 HD pack for the game
-  (`ACZ(SLUS-21346).7z`).
+  - PhantomPhanatic's PCSX2 HD pack for the game (`ACZ(SLUS-21346).7z`):
+    <https://www.reddit.com/r/acecombat/comments/1h9ajb5/ac04_and_acz_hd_texture_packs/>
+  - ACZero Enhancer ground tiles by Mr.Hammerhed, Edelweiß and contributors
+    (`custom.textures.zip` from release 0.24, `textures\terrain` only):
+    <https://github.com/MrHammerhed/ACZero_Enhancer/releases/tag/0.24>
+  - OstrichMods Ace Combat PS2 Trilogy HD HUD pack (not tested with this port):
+    <https://ostrichmods.com/trilogy.html>
+  - Xbox Switch Buttons for Ace Combat Zero (a ModDB addon).

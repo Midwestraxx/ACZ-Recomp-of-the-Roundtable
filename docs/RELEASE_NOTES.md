@@ -1,5 +1,11 @@
 # Release notes: ps2recomp, Ace Combat Zero
 
+> This project is free and is never sold. The only official source is
+> <https://github.com/Midwestraxx/ACZ-Recomp-of-the-Roundtable>; if you paid for it, you were scammed. It is not affiliated with
+> or endorsed by Bandai Namco, and it includes no game files: you need your
+> own copy of the PS2 disc. Builds from other sites are not from this project
+> and may be modified or unsafe.
+
 ## What this is built on
 
 This repository continues **ps2recomp: Ace Combat 5** by **sal063**
