@@ -69,6 +69,9 @@ reorganised still installs:
   from `ACZ-pack`'s own picture of it, for both layouts. It checks that picture
   is the one from PhantomPhanatic's pack first, and needs Pillow
   (`python -m pip install pillow`); without it the rest still installs.
+- Pictures `ACZ-pack` is missing (so far one subtitle letter, T) are drawn
+  from that pack's own pictures into a pack folder `ACZ-pack-extras`. The
+  source picture is checked by its bytes first, and Pillow is needed.
 - Renamed downloads and new versions: files are chosen by their own names and
   folders, so a renamed archive or a new version of a pack still installs (a
   pack folder may then be named after the new download). A new version of the

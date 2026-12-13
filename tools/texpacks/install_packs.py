@@ -36,6 +36,9 @@ Where the files go, inside --dest (default: texture_replacements):
     out.  When xbox-buttons and PhantomPhanatic's
     ACZ-pack are both installed, the mission-result line is drawn with Xbox
     icons from ACZ-pack's own picture (needs Pillow).
+  * pictures ACZ-pack is missing (a subtitle letter), drawn from that pack's
+    own pictures into the pack ACZ-pack-extras (see pack_extras.py; needs
+    Pillow).
 
 A file already in place with the same bytes is skipped.  A file in place with
 different bytes is kept, and reported, unless --replace is given.  Nothing is
@@ -58,6 +61,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import xbox_buttons as xb  # noqa: E402
+import pack_extras  # noqa: E402
 from texpack_check import (COPY_SUFFIX, default_folder, in_terrain_folder,  # noqa: E402
                            parse_pcsx2, terrain_hash)
 
@@ -460,21 +464,21 @@ def file_sha1(path):
     return h.hexdigest()
 
 
-def strip_sources(dest):
-    """[(pack, path)] of every installed copy of the mission-result picture,
-    whatever the pack folder is called; PhantomPhanatic's pack first."""
+def strip_sources(dest, name=xb.STRIP, skip=(xb.PACK,)):
+    """[(pack, path)] of every installed copy of a picture (the mission-result
+    line by default), whatever the pack folder is called; ACZ-pack first."""
     found = []
     try:
         packs = sorted(os.listdir(dest), key=lambda p: (p != xb.STRIP_SOURCE_PACK, p.lower()))
     except OSError:
         return found
     for pack in packs:
-        if pack.startswith(('_', '.')) or pack == xb.PACK:
+        if pack.startswith(('_', '.')) or pack in skip:
             continue
         for r, dirs, fs in os.walk(os.path.join(dest, pack)):
             dirs[:] = [d for d in dirs if not d.startswith(('_', '.'))]
             for f in fs:
-                if f.lower() == xb.STRIP + '.png':
+                if f.lower() == name + '.png':
                     found.append((pack, os.path.join(r, f)))
     return found
 
@@ -511,6 +515,31 @@ def result_strip(dest, dry, replace, inst):
     print('  drawn from %s\\%s.png (Classic and Modern)' % (src_pack, xb.STRIP))
 
 
+def extras(dest, dry, replace):
+    """Draw the pictures ACZ-pack is missing, from its own installed pictures."""
+    todo = []
+    for name, (src_name, sha, steps, what) in sorted(pack_extras.EXTRAS.items()):
+        match = [p for _, p in strip_sources(dest, src_name, (pack_extras.PACK,))
+                 if xb.sha256(p) == sha]
+        if match:
+            todo.append((name, match[0], steps, what))
+    if not todo:
+        return
+    print('Pictures ACZ-pack is missing (into %s):' % pack_extras.PACK)
+    why = xb.strip_missing()
+    for name, src, steps, what in todo:
+        out = os.path.join(dest, pack_extras.PACK, name + '.png')
+        if os.path.isfile(out) and not replace:
+            print('  %s: already there' % what)
+        elif why:
+            print('  %s: not made: %s' % (what, why))
+        elif dry:
+            print('  %s: would be drawn' % what)
+        else:
+            pack_extras.draw(src, out, steps)
+            print('  %s: drawn' % what)
+
+
 def listed_packs(dest):
     try:
         with open(os.path.join(dest, 'priority.txt'), encoding='utf-8') as f:
@@ -542,6 +571,7 @@ def main(argv=None):
     finally:
         inst.close()
     result_strip(dest, a.dry_run, a.replace, inst)
+    extras(dest, a.dry_run, a.replace)
     print()
     for pack, st in sorted(inst.per_pack.items()):
         print('  %-30s new %5d   already there %5d   kept (differs) %4d   replaced %4d'

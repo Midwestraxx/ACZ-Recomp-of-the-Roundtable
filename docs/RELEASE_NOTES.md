@@ -43,8 +43,9 @@ series of themed commits.
   jet fix on; the full list is in the README.
 - **Trial options:** smaller transparency copies, skipping repeated texture
   conversion, Replay jet fix.
-- **Textures tab:** keep the game's shading on ground-tile packs, and a flat
-  pause-menu and radar shade for packs that show a grid there (both on).
+- **Textures tab:** keep the game's shading on ground-tile packs (on), and a
+  flat pause-menu shade for packs that show a grid there (on for the pause
+  menu only by default; the radar keeps the pack's look unless set to Flat).
 - **Controls:** analog L1/R1/L2/R2 (JackerGamer, upstream pull request #21),
   Modern (default) and Classic controller layouts, F12 screenshots, Esc asks before
   quitting (JackerGamer, #20), debugging keys behind a setting.

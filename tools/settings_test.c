@@ -431,8 +431,8 @@ int main(void) {
     {
         ps2_settings d;
         ps2_settings_defaults(&d);
-        CHECK(d.texture_panel_fix == 1 && d.texture_ground_shade == 1,
-              "the flat panel shade or the ground shading is not on by default");
+        CHECK(d.texture_panel_fix == 2 && d.texture_ground_shade == 1,
+              "the pause-menu-only flat shade or the ground shading is not the default");
         ps2_settings_defaults(&ps2_cfg);
         ps2_cfg.texture_panel_fix = 0;
         ps2_cfg.texture_ground_shade = 0;

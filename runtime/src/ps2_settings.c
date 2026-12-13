@@ -251,7 +251,7 @@ void ps2_settings_defaults(ps2_settings *s) {
     s->texture_max_scale = 4;
     s->record_seen_textures = 0;
     s->texture_pack_autoscan = 0;
-    s->texture_panel_fix = 1;
+    s->texture_panel_fix = 2;           /* flat on the pause menu only */
     s->texture_ground_shade = 1;
     s->window_mode = PS2_WIN_WINDOWED;
     s->fullscreen_type = PS2_WIN_BORDERLESS;
