@@ -32,6 +32,40 @@ start with `_` or `.` are not packs (`_index` is used by the game itself).
 Don't put image files straight into `texture_replacements`: keep them in a pack
 folder.
 
+## Installing from your downloads
+
+`tools/texpacks/install_packs.py` puts packs in place straight from the files
+you downloaded, without unpacking them by hand:
+
+```
+python tools\texpacks\install_packs.py D:\Downloads\ACZ-packs --dry-run
+python tools\texpacks\install_packs.py D:\Downloads\ACZ-packs
+```
+
+Give it a folder of downloads, or the archives themselves (`.zip`, `.7z`,
+`.rar`). It opens archives inside archives too. It picks files by their names
+and folders, not by how an archive is arranged, so a pack that is re-zipped or
+reorganised still installs:
+
+| Download | Installs as |
+|---|---|
+| PhantomPhanatic's `ACZ(SLUS-21346).7z` | `ACZ-pack` (3,562 files) |
+| Enhancer `custom.textures.zip` (GitHub release 0.24, or Nexus "Custom Textures 2.2"; also inside the Enhancer 0.23.6 release zip) | `ground-pack\textures\terrain` (16,868 tiles) and `hud-upgrade-weapon-diagrams` (18 hangar weapon diagrams) |
+| OstrichMods `Ace Combat Trilogy - HUD Upgrade.zip` (a zip inside a zip) | `hud-upgrade` (173 files; the AC04 and AC5 parts are left out) |
+| PC-only mods (Enhancer plugins, FOV Adjust, the cutscene pack) | nothing: listed as not used |
+
+- `--dry-run` shows the result without writing anything.
+- A file already in place with the same bytes is skipped, so running it again
+  is safe. A file you changed is kept unless you add `--replace`. Nothing is
+  deleted.
+- New packs go below the packs listed in `priority.txt`. `hud-upgrade` and
+  `ACZ-pack` draw many of the same HUD pieces differently: put the one you
+  prefer higher in F4 > Textures.
+- `.7z` and `.rar` need 7-Zip, or Windows 10/11's own `tar.exe` (found
+  automatically). It works in a folder on the destination drive and needs
+  about as much free space there as the files it installs (about 3.6 GB for
+  everything above).
+
 ## Naming: what the game looks for
 
 The game finds a replacement only by its file name. Two schemes work.
@@ -73,7 +107,8 @@ release 0.24) are read as they are:
 - 16 hex digits, `.jpg`, `.jpeg` or `.png`.
 - The file must be inside a folder called **`terrain`** (at any depth in the
   pack). The map folder names in that zip (`m01a`, ...) don't matter.
-- Only the zip's `textures\terrain` folder is needed.
+- Only the zip's `textures\terrain` folder is needed. `install_packs.py`
+  (above) takes it straight from the zip.
 
 The Enhancer's other images (menus, pad icons) use a different naming and are
 not read.
@@ -254,3 +289,7 @@ there (copy suffixes like ` (1)`, short `BITS`, ground tiles outside a
   - OstrichMods Ace Combat PS2 Trilogy HD HUD pack (not tested with this port):
     <https://ostrichmods.com/trilogy.html>
   - Xbox Switch Buttons for Ace Combat Zero (a ModDB addon).
+  - The 18 hangar weapon diagrams in the Enhancer zip's `For OstrichMods`
+    folder (by the ACZero Enhancer project, as an add-on to the HUD pack).
+  - The Enhancer on Nexus Mods:
+    <https://www.nexusmods.com/acecombatzerothebelkanwar/mods/2>

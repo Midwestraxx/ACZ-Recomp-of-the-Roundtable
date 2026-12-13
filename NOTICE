@@ -64,21 +64,31 @@ redistribute them.
 
 - ACZero Enhancer, Copyright (c) 2026 Mr.Hammerhed, Edelweiss (Edelweiß) and
   the ACZero Enhancer Contributors: https://github.com/MrHammerhed/ACZero_Enhancer
+  (also on Nexus Mods: https://www.nexusmods.com/acecombatzerothebelkanwar/mods/2).
   The ground tiles come from custom.textures.zip of release 0.24
-  (https://github.com/MrHammerhed/ACZero_Enhancer/releases/tag/0.24), folder textures\terrain only
-  (16,868 tiles for 18 maps, upscaled 4x by that project). The port can use
-  them as they are. The tile naming method (64-bit FNV-1a of a tile's 4096
+  (https://github.com/MrHammerhed/ACZero_Enhancer/releases/tag/0.24; the
+  Nexus download "Custom Textures 2.2" is the same file, SHA-256
+  1f388309e0083316bed86ac43c4ccfd911ace7ea8e514cb9bfb987f58fadf365), folder
+  textures\terrain (16,868 tiles for 18 maps, upscaled 4x by that project).
+  The port can use them as they are. The same zip's "For OstrichMods" folder
+  holds 18 weapon diagrams (the special-weapon pictures in the hangar) in
+  PCSX2 names, made by that project as an add-on to the OstrichMods HUD pack;
+  the port can load them too (not yet seen in a test run). The zip's other
+  images are for the PC port and are not used. The tile naming method (64-bit FNV-1a of a tile's 4096
   original bytes) is described in that project's documentation and converter
   source; no code or files from it are in this repository. Its licence is
   "MIT License (Non-Commercial Variant)": free use, change and sharing with
   the copyright notice kept, and no sale or other commercial use of it or of
   anything made from it.
-- OstrichMods Ace Combat PS2 Trilogy HD HUD Texture Pack (https://ostrichmods.com/trilogy.html):
+- OstrichMods Ace Combat PS2 Trilogy HD HUD Texture Pack, "Ace Combat Trilogy
+  HUD Upgrade" v1.2.1 (https://ostrichmods.com/trilogy.html):
   textures by Ostrich; HUD and menu font (ACES5) by Roach Typografics; squadron
   intro text by Stahl; texture dumping, IDing and organisation by Zaku and
   PhantomPhanatic. Made for PCSX2; its page states no licence or redistribution
-  terms. Our notes found its files use PCSX2-style names, which the runtime
-  reads in general; this project's docs do not record a test with that pack.
+  terms. Its AC Zero part (SLUS-21346, 173 files: HUD, aircraft and weapon
+  icons, squadron intro emblems and text) uses PCSX2 names the runtime reads.
+  171 of those names are also in PhantomPhanatic's pack, drawn differently;
+  the pack higher in priority.txt wins.
 - Xbox Switch Buttons for Ace Combat Zero (ModDB addon of that title; author and
   link not recorded here): button images that can be placed in a texture_replacements
   folder named xbox-buttons, which the runtime gives priority.
@@ -95,3 +105,9 @@ redistribute them.
 - Texture packs used in testing: the PCSX2 pack above (PhantomPhanatic), the
   ACZero Enhancer ground tiles (MrHammerhed) and the Xbox Switch Buttons. None
   of the pack files are in this repository.
+- Other AC Zero mods looked at, made for the PC port and not used here (their
+  files are PC-only): FOV Adjust
+  (https://www.nexusmods.com/acecombatzerothebelkanwar/mods/4) and the
+  AI-upscaled cutscenes
+  (https://www.nexusmods.com/acecombatzerothebelkanwar/mods/6). Credit to
+  their authors as named on those pages.
