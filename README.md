@@ -43,11 +43,10 @@ Unlike the Ace Combat 5 port, AC Zero draws everything through the emulated GS a
 - **[MSYS2](https://www.msys2.org)**, for GCC and SDL3. In the MSYS2 UCRT64 shell run:
 
   ```
-  pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-pkgconf
+  pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-zlib
   ```
 
   GCC 15 or newer is required (the generated code relies on `[[gnu::musttail]]`).
-- **CMake** 3.20 or newer, and **Ninja** (`pip install ninja`).
 - **The [Vulkan SDK](https://vulkan.lunarg.com)**, for `glslc`.
 - **Python 3**, standard library only.
 
@@ -123,7 +122,7 @@ For a double-click start, put the full path of your ISO (or extracted disc folde
 
 Where your stuff goes:
 
-- Saves: `saves-aczero/` (this runtime's own memory card format, not PCSX2 cards). `PS2_SAVE_DIR` moves them. To bring a PCSX2 save over, quit the game and run `python tools/import_pcsx2_save.py path	o\Mcd001.ps2 saves-aczero\card0.ps2mc`; it copies the Ace Combat Zero save folder and backs up the old card first (`--replace` overwrites a save already there).
+- Saves: `saves-aczero/` (this runtime's own memory card format, not PCSX2 cards). `PS2_SAVE_DIR` moves them. To bring a PCSX2 save over, quit the game and run `python tools/import_pcsx2_save.py path\to\Mcd001.ps2 saves-aczero\card0.ps2mc`; it copies the Ace Combat Zero save folder and backs up the old card first (`--replace` overwrites a save already there).
 - Settings: `aczero_settings.ini` next to `aczero.exe`.
 - Pipeline cache: `aczero_pipelines.*` next to `aczero.exe`. Deleting it is harmless.
 
@@ -135,24 +134,21 @@ By default the runtime interprets the VU1 microprograms the game uploads. You ca
 
 Anything SDL sees as a gamepad should work; the keyboard defaults are the same as in the Ace Combat 5 port (arrows, X/S/Z/A, Q/E, 1/3, Enter, Right Shift) and can be rebound in the menu. L1, R1, L2 and R2 all keep a trigger's analog travel, so with a controller's triggers bound to L1/R1 (Controller tab of the F4 menu) the triggers give analog throttle; bound to anything else, or on the keyboard, they stay digital, as before. (Thanks to JackerGamer's AC5 pull request #21 for the idea and the first implementation.) **Controller layout** (Quick and Controller tabs of the F4 menu): *Classic* is the PS2 layout; *Modern* swaps L1/L2, R1/R2 and Square/Select, which puts the triggers on L1/R1 for analog throttle. The mouse pointer hides after 2 seconds without mouse use while no menu is open. **F4** (or clicking both sticks) opens the settings menu, **F11** or **Alt+Enter** toggles fullscreen, **F12** saves a screenshot (PNG, in a `screenshots` folder beside the settings file), **Esc** asks before quitting (Enter quits, Esc cancels), or closes the menu if it is open.
 
-The settings menu has tabs for Display, Rendering, Post-processing, Keyboard, Controller and Analog, as in the AC5 port, plus the AC Zero additions below. Everything that changes how the game looks or behaves beyond the original is **off by default**, with two exceptions: ambient occlusion is on (strength 0.4), and if you put files in `texture_replacements/`, they are used (switch off "Use replacement textures" to stop that).
+The settings menu has tabs for Display, Rendering, Post-processing, Keyboard, Controller and Analog, as in the AC5 port, plus the AC Zero additions below. A new install starts with: the Medium preset (2x internal resolution, the game's texture filtering, 4x anisotropic filtering, bilinear scaling), borderless fullscreen, mailbox presentation, Normal debanding, ambient occlusion at strength 0.4 (half that in Missions 17 and 18), the game's own screen option at 16:9 with Aspect on Auto, the Replay jet fix, stereo sound (5.1 upmix is the Speakers option), the Classic controller layout, and replacement textures used if you add any (none are included). Everything else that changes the game beyond the original is off.
 
-- **Rendering and Post-processing**: internal resolution, texture and anisotropic filtering, FXAA, sharpening, debanding (Off / Normal / Strong, off by default), ambient occlusion (on by default at strength 0.4, still marked experimental, and milder in Missions 17 and 18 through `[ao_missions]` in the settings file), colour controls, texture dumping (off by default) and texture replacement (on, with no effect until you add files; see below).
+- **Rendering and Post-processing**: internal resolution, texture and anisotropic filtering, FXAA, sharpening, debanding (Off / Normal / Strong, Normal by default), ambient occlusion (on by default at strength 0.4, still marked experimental, and milder in Missions 17 and 18 through `[ao_missions]` in the settings file), colour controls, texture dumping (off by default) and texture replacement (on, with no effect until you add files; see below).
 - **Timing tab (experimental)**: for tracking down jitter. "Wait for graphics at the end of each frame", "Graphics may run behind by 1 or 2 frames" (2 is the usual), "Separate graphics thread" (on by default; needs a restart), "Keep drawing from skipped pictures (risky)", and "Choose the shown picture in step with graphics". A button returns to the usual timing. Hidden test runs showed more even pictures with some of these, but nothing is proven in live play.
-- **Trial tab (experimental, all off)**: "Smaller transparency copies" and "Skip repeated texture conversion" (speed trials, matched on the routes tested only), and "Fix jet jumping in replays" (found in one replay of one mission). Each change is written to the log with the time.
+- **Trial tab (experimental)**: "Smaller transparency copies" and "Skip repeated texture conversion" (speed trials, matched on the routes tested only), both off, and "Fix jet jumping in replays" (on by default; found in one replay of one mission). Each change is written to the log with the time.
 - Debugging keys F6-F10 (graphics recording, draw trace, state and frame captures) are off unless "Debugging keys" is ticked on the Keyboard tab; the other developer tools are only in a developer build (`cmake -DPS2_DIAG=ON`).
 
 Replacement texture packs are optional, are not part of this repo and are never shared by it. If you download one (for example a community PCSX2 pack, or the ACZero Enhancer ground tiles), put it in its own folder inside `texture_replacements/`. [docs/TEXTURE_PACKS.md](docs/TEXTURE_PACKS.md) explains where packs go, the names and sizes they need, which pack wins, and how to check a pack with `tools/texpacks/texpack_check.py`; the credits are in `NOTICE`.
-
-The widescreen option exists in the menu but is unavailable for AC Zero in this release.
 
 ## Known issues
 
 - Slow motion in heavy scenes and lagging cutscenes on some machines. None of the Trial options is proven to fix it.
 - In a Replay a jet can snap to a wrong heading for a few frames. The Trial switch above stops it in the one replay it was tested on.
-- The native renderer, widescreen and the AC5-specific mod hooks do not apply to AC Zero.
+- The native renderer, the AC5 widescreen patch and the AC5-specific mod hooks were removed with the AC5 code; AC Zero draws through the emulated GS and VU1.
 - The IOP and RPC side was checked by reading code, not against hardware.
-- The Ace Combat 5 build target remains in the tree but was not rebuilt or tested for this release.
 
 ## Reporting problems
 
@@ -163,7 +159,7 @@ Open an issue on this project's page with: your Windows version, GPU and driver,
 - `tools/ps2recomp/`, `tools/vurecomp/`, `tools/modkit/`: the recompiler, the VU1 recompiler and the archive reader (from the original project)
 - `runtime/`: everything that stands in for the console, the settings menu and the mod layer; `runtime/shaders/` are the GLSL shaders, compiled at build time
 - `config/zero/`: the tables for AC Zero (function boundaries, SDK symbols, overrides, hooks); `config/ee_syscalls.json`: EE kernel call names
-- `tools/zero_analysis/`: analysis of the AC Zero executable. The AC Zero tables were first produced from the original project's AC5 ones
+- `tools/zero_analysis/`: analysis of the AC Zero executable. The AC Zero tables were first produced from the original project's AC5 ones; those tools and tables are in the commit before "Ace Combat Zero only" in this repository's history
 - `tools/launcher/`: the double-click launcher; `scripts/`: build, play and capture helpers
 - `tools/debug/`: development helpers behind one entry point, `python tools/debug/dev.py --help`
 - `docs/`: the setup guide, texture pack guide, release notes and content audit

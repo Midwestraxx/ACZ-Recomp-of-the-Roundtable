@@ -64,7 +64,7 @@ stopped).
 3. `recomp`: runs the recompiler (`tools/ps2recomp`) with the files in
    `config/zero` into `<out>\generated-zero`. About 60 MB of C. A few minutes.
 4. `build`: configures CMake and builds with Ninja, the same flags as
-   `scriptsbuild_zero.ps1`, into `<out>\build\zero`. Shaders are compiled with glslc
+   `scripts\build_zero.ps1`, into `<out>\build\zero`. Shaders are compiled with glslc
    into `build\zero\shaders`.
 5. `package`: copies `SDL3.dll`, `libwinpthread-1.dll`, `libiconv-2.dll` (and any
    other MSYS2 DLL the exe turns out to need) next to `aczero.exe`, builds the
@@ -88,7 +88,7 @@ misses still runs, through the slower interpreter. To add more:
 
 1. `--stage vu1-capture`: starts the game with recording on. Play, then quit
    normally (Esc, then Enter); programs are written only on a normal exit. Sessions are kept
-   under `<out>u_captures`.
+   under `<out>\vu_captures`.
 2. `--stage vu1-build`: merges the list with your captures and rebuilds.
 3. `--stage vu1-verify` (optional): runs every program both ways and compares.
    It must report 0 mismatched; if not, the compiled set is set aside as

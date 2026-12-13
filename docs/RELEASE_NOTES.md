@@ -14,10 +14,14 @@ series of themed commits.
 
 ## What was added to the original project
 
-- **AC Zero port.** `PS2_GAME` CMake option (`ac5` or `aczero`), per-game
-  addresses in `runtime/include/ps2_game.h`, recompiler inputs in
-  `config/zero/`, and the tools used to carry the AC5 symbol work over
-  (`tools/zero_analysis/`, `tools/port_symbols/`, `analysis/`).
+- **AC Zero port.** Per-game addresses in `runtime/include/ps2_game.h`,
+  recompiler inputs in `config/zero/`, and analysis of the AC Zero
+  executable in `tools/zero_analysis/`. The AC Zero tables were first
+  carried over from the original project's AC5 ones.
+- **Ace Combat Zero only.** The last commit removes the AC5 build target and
+  the code that only worked with AC5's executable (symbol-porting tools,
+  AC5 hooks, the AC5 widescreen patch, the native renderer's AC5 layers).
+  The commit before it still has them.
 - **Boot and save fixes found while bringing AC Zero up:** module lookup by
   name, NUFILE completion size, thread priority of the main thread, memory
   card detection and completion timing, a larger GS page shadow pool, texture
@@ -27,9 +31,25 @@ series of themed commits.
 - **Settings menu:** ambient occlusion (experimental) with fog fade, aircraft
   shine and floor glint sliders, debanding, texture dump and replacement
   (PCSX2-named packs, optional HD detail), and the **Timing** and **Trial**
-  tabs. All off by default, apart from replacement use as noted above.
+  tabs. A new install starts on the Medium preset in borderless
+  fullscreen, with Normal debanding, ambient occlusion at 0.4 and the Replay
+  jet fix on; the full list is in the README.
 - **Trial options:** smaller transparency copies, skipping repeated texture
   conversion, Replay jet fix.
+- **Textures tab:** keep the game's shading on ground-tile packs, and a flat
+  pause-menu and radar shade for packs that show a grid there (both on).
+- **Controls:** analog L1/R1/L2/R2 (JackerGamer, upstream pull request #21),
+  Classic and Modern controller layouts, F12 screenshots, Esc asks before
+  quitting (JackerGamer, #20), debugging keys behind a setting.
+- **Saves:** import an AC Zero save from a PCSX2 memory card with
+  `tools/import_pcsx2_save.py` (JackerGamer, #23).
+- **Sound:** an optional 5.1 upmix (F4 > Audio, needs a 6-channel device),
+  and a fix: the sound driver started in mono mode, so every sound was mono
+  even with the game's Sound option on Surround.
+- **Setup:** `Setup-ACZero.bat` and `tools/setup/setup_aczero.py` build the
+  game from the player's own disc image (`docs/SETUP.md`).
+- **Content audit:** `tools/audit/content_audit.py` checks every tracked file
+  and every commit for material from the game (`docs/CONTENT_AUDIT.md`).
 - **Tools:** per-step GPU timers (`PS2_GPU_PROFILE=1`), pace and tracking logs,
   scripted hidden test runs (`tools/debug/`), a double-click launcher.
 - **Docs** for each of the above, with what was measured and what was not.
