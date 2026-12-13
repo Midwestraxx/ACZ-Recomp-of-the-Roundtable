@@ -224,6 +224,7 @@ void hd_pump(VkCommandBuffer cmd, u32 slot) {
                     rep.terrain_matched, rep.terrain_hits, rep.terrain_lookups);
         ps2_gs_ground_report();
     }
+    vk_memory_watch();
     ps2_texhd_new_frame();
     if (ps2_cfg.texture_replacements)
         for (u32 i = 0; i < rep_ndraws; i++) {

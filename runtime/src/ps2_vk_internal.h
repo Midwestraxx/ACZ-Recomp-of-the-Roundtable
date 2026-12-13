@@ -172,6 +172,7 @@ void barrier(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect,
 
 /* ps2_vk_texhd.c */
 void hd_pump(VkCommandBuffer cmd, u32 slot);
+void vk_memory_watch(void);   /* ps2_video.c: HD texture limit from the system budget */
 
 
 /* ps2_vk_ao.c */

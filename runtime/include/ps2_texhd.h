@@ -26,8 +26,16 @@ extern "C" {
  * memory is the computer's own. */
 extern u32 ps2_texhd_vram_mb;
 extern int ps2_texhd_vram_shared;
+/* What Windows (the driver) allows this program on that memory at start-up,
+ * through VK_EXT_memory_budget; 0 if the driver does not say. */
+extern u32 ps2_texhd_os_budget_mb;
 /* What texture_budget_mb = -1 (automatic) stands for, in MB. */
 int ps2_texhd_auto_budget_mb(void);
+/* A lower limit while graphics memory is short, in MB (0: none). Set by the
+ * renderer's memory watch and after a failed GPU allocation; the store then
+ * drops textures not drawn lately until it fits. */
+void ps2_texhd_set_pressure_mb(u32 mb);
+u32 ps2_texhd_pressure_mb(void);
 
 #define PS2_TEXHD_CLAMP      1u   /* sample with the edges clamped */
 #define PS2_TEXHD_GAME_ALPHA 2u   /* always the game's alpha, never the file's */

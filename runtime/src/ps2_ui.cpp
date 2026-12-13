@@ -1043,9 +1043,11 @@ void tab_textures() {
                 changed(0);
             }
             help("Uses most of the graphics card's own memory for replacements larger "
-                 "than the original: all but 2 GB or a fifth, whichever is larger. "
-                 "Integrated graphics share the computer's memory, so they get a quarter "
-                 "of it, at most 2 GB. Untick to set the amount yourself.");
+                 "than the original: all but 2 GB or a fifth, whichever is larger, and "
+                 "at most three quarters of what Windows allows the game. Integrated "
+                 "graphics share the computer's memory, so they get a quarter of it, at "
+                 "most 2 GB. While other programs leave too little, textures not drawn "
+                 "lately are dropped (with any amount). Untick to set the amount yourself.");
             if (autob) {
                 ImGui::Text("HD texture memory: %d MB (graphics memory %u MB%s)",
                             ps2_texhd_auto_budget_mb(), ps2_texhd_vram_mb,

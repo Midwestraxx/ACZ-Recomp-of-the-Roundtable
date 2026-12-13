@@ -119,9 +119,15 @@ The file's contents must match its extension. Images may be up to 4096x4096.
   memory, not loading time. "Up to 2x" uses a quarter of the memory of 4x.
 - **`texture_budget_mb`** (F4 > Textures > Automatic HD texture memory; default
   automatic, `-1`): how much graphics memory larger files may use. Automatic is
-  the card's memory less 2 GB or a fifth, whichever is larger (about 13 GB on a
-  16 GB card); integrated graphics, which share the computer's memory, get a
-  quarter of it, at most 2 GB. Untick it to set an amount. Only what is drawn is
+  the card's memory less 2 GB or a fifth, whichever is larger, and at most three
+  quarters of what Windows allows the game (the "available" figure other games
+  show; on a 16 GB card Windows allowed 15.4 GB on an idle desktop, so about
+  11.5 GB); integrated graphics, which share the
+  computer's memory, get a quarter of it, at most 2 GB. Untick it to set an
+  amount. With either, the game checks once a second that it stays under 85% of
+  what Windows allows it; when other programs leave less, textures not drawn
+  lately are dropped until it fits, and the limit lifts when memory frees up. A
+  GPU allocation that fails does the same and is tried again. Only what is drawn is
   loaded; when the budget is full, textures not drawn for a while are dropped
   and reloaded later (the original shows until they return), so a larger budget
   means fewer reloads. A full PCSX2 pack would need about 16 GB if everything
