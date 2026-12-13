@@ -1,39 +1,92 @@
 # Setting up Ace Combat Zero from your own disc
 
-One script takes your disc image and produces a working build. The repository
-stores only our source, configs, patches and tools. The game's executable, the
-C code generated from it, and the build all live in a separate output folder.
+You need Windows 10 or 11 (64-bit), a graphics driver with Vulkan (any
+current AMD, NVIDIA or Intel driver), your own disc image of the North American
+release (executable `SLUS_213.46`), an internet connection for the first run,
+and about 3 GB of free disk space.
+
+**Double-click `Setup-ACZero.bat`** in the repository folder. It:
+
+1. downloads the build tools into `.tools\msys64` inside this folder, if you do
+   not already have MSYS2. They are a private copy of MSYS2 with GCC, CMake,
+   Ninja, SDL3, zlib, the Vulkan headers and Python: about 40 MB for the base
+   (checked against a fixed SHA-256) and about 300 MB of packages. Nothing is
+   installed in Windows and no administrator rights are needed;
+2. asks for your ISO and builds the game from it (`setup_aczero.py`, below);
+3. offers to delete `.tools` afterwards. The game does not need it; setup
+   downloads it again if you ever rebuild.
+
+Then double-click `build\aczero\AceCombatZero.exe`. Options for the batch file:
+`-Iso <path>`, `-Jobs N`, `-Yes` (answer yes to every question), `-DryRun`,
+`-KeepTools`, `-RemoveTools`, `-ShaderCompiler` (see "Changing the shaders").
+
+No Vulkan SDK is needed: the shaders come compiled in `runtime/shaders/spv`
+(built from the project's own sources in `runtime/shaders`; the shader
+compiler gives the same bytes on every machine, and `tools/check_shaders.py`
+checks that they match).
+
+## Using tools you already have
+
+The repository stores only our source, configs, patches and tools. The game's
+executable, the C code generated from it, and the build all live in a separate
+output folder. With the tools below installed, run the setup script directly
+from a PowerShell terminal in a checkout of this repository:
 
 ```powershell
 python tools\setup\setup_aczero.py --iso "C:\path\to\Ace Combat Zero - The Belkan War (USA).iso"
 ```
 
-Run it from a PowerShell terminal in a checkout of this repository. It needs
-only Python 3 (standard library). Add `--dry-run` first to see what it would do:
-it checks your tools and reads the disc, but writes nothing.
-
-**One-click alternative:** `Setup-ACZero.bat` (repository root) runs
-`tools\setup\setup_windows.ps1`, which checks for every tool in the table below,
-offers to install each missing one with winget (it asks first; `-Yes` skips the
-questions), asks for the ISO and then runs `setup_aczero.py`. Options:
-`-Iso <path>`, `-Jobs N`, `-Yes`, `-DryRun`. It installs MSYS2 to `C:\msys64`
-(or `MSYS2_ROOT`), the Vulkan SDK (administrator prompt) and Python 3.13 if
-missing.
-
-## What you need installed first
-
-`setup_aczero.py` itself never downloads or installs anything (only
-`Setup-ACZero.bat` offers to). If something is missing, it
-says exactly what and how to get it, then stops.
+Add `--dry-run` first to see what it would do: it checks your tools and reads
+the disc, but writes nothing. `setup_aczero.py` itself never downloads or
+installs anything; if something is missing, it says what and how to get it,
+then stops. `Setup-ACZero.bat` uses an MSYS2 in `MSYS2_ROOT` or `C:\msys64` when
+there is one, and asks before installing packages in it.
 
 | Tool | Notes |
 | --- | --- |
 | MSYS2 UCRT64 | https://www.msys2.org/. Default location `C:\msys64`; otherwise pass `--msys2 DIR` or set `MSYS2_ROOT`. |
 | gcc 15 or newer | The generated code needs the `musttail` attribute. |
-| cmake, ninja, pkgconf, SDL3, zlib | In an "MSYS2 UCRT64" shell: `pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-zlib` |
-| Vulkan SDK | https://vulkan.lunarg.com/sdk/home. Provides `glslc` and sets `VULKAN_SDK`. Open a new terminal after installing. |
-| Python 3.8+ | https://www.python.org/downloads/ |
+| cmake, ninja, pkgconf, SDL3, zlib, Vulkan headers and loader | In an "MSYS2 UCRT64" shell: `pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader` |
+| Python 3.8+ | https://www.python.org/downloads/, or `mingw-w64-ucrt-x86_64-python` in MSYS2. |
+| glslc (optional) | Only to change shaders: the Vulkan SDK or `mingw-w64-ucrt-x86_64-shaderc`. After a change, run `python tools\check_shaders.py --update` and commit `runtime/shaders/spv`. |
 | Your disc image | North American release only (executable `SLUS_213.46`). |
+
+## Changing the shaders
+
+The shaders are the project's own GLSL in `runtime/shaders/` (`gs.*` draws the
+game's graphics, `present.*` puts the picture on screen with the
+post-processing, `ao.frag` is the ambient occlusion, and so on). The game reads
+the compiled files from the `shaders` folder next to `aczero.exe`.
+
+What you need: the shader compiler `glslc`, from either
+
+- `Setup-ACZero.bat -ShaderCompiler`: adds MSYS2's `shaderc` package to the
+  private tools in `.tools` and keeps them; or
+- your own MSYS2: `pacman -S --needed mingw-w64-ucrt-x86_64-shaderc`; or
+- the Vulkan SDK (https://vulkan.lunarg.com/sdk/home).
+
+Then:
+
+1. Edit the shader in `runtime/shaders/`.
+2. Rebuild: run `Setup-ACZero.bat` again (it only redoes what changed), or
+   `cmake --build build\aczero\build\zero`. When CMake finds `glslc` it
+   compiles the shaders from `runtime/shaders/`; without it, it copies the
+   ones in `runtime/shaders/spv/`, so an edit has no effect until `glslc` is
+   installed. The build's first lines say which (`Shaders: compiled with ...`).
+3. Play and check the log (`aczero_log.txt`) for shader or pipeline errors.
+   The pipeline cache (`aczero_pipelines.*`) notices the change by itself.
+4. To share the change: `python tools\check_shaders.py --update` rewrites
+   `runtime/shaders/spv/` from the sources, then commit both. Without
+   `--update`, the script fails if the compiled copies no longer match, and
+   `tools/run_checks.py` runs it whenever `glslc` is installed.
+
+To add a shader, also add its file name to the `foreach(SH ...)` list in
+`CMakeLists.txt` and load it in `runtime/src/ps2_video.c`.
+
+Changing the rest of the runtime (`runtime/src`, C and C++) needs nothing
+beyond the tools the setup already uses: edit, then rebuild as in step 2.
+`CODING_RULES.md` says where code goes and how it is tested; keep
+`.tools` (`-KeepTools`) so rebuilds do not download the tools again.
 
 ## Options
 
@@ -55,8 +108,8 @@ A plain run does these in order. Each is safe to repeat; finished work is
 skipped, and an interrupted run resumes (ninja continues the build where it
 stopped).
 
-1. `tools`: checks gcc (>= 15), cmake, ninja, pkg-config/SDL3, zlib, glslc and
-   the Vulkan SDK.
+1. `tools`: checks gcc (>= 15), cmake, ninja, pkg-config/SDL3, zlib and the
+   Vulkan headers; glslc is used when present.
 2. `iso`: reads the disc with a small built-in ISO 9660 reader (read only),
    extracts `SLUS_213.46` only, and checks its size and SHA-256 against the one
    the project's configuration was made from. Another region or a modified
@@ -64,8 +117,8 @@ stopped).
 3. `recomp`: runs the recompiler (`tools/ps2recomp`) with the files in
    `config/zero` into `<out>\generated-zero`. About 60 MB of C. A few minutes.
 4. `build`: configures CMake and builds with Ninja, the same flags as
-   `scripts\build_zero.ps1`, into `<out>\build\zero`. Shaders are compiled with glslc
-   into `build\zero\shaders`.
+   `scripts\build_zero.ps1`, into `<out>\build\zero`. Shaders are compiled with glslc,
+   or copied from `runtime/shaders/spv`, into `build\zero\shaders`.
 5. `package`: copies `SDL3.dll`, `libwinpthread-1.dll`, `libiconv-2.dll` (and any
    other MSYS2 DLL the exe turns out to need) next to `aczero.exe`, builds the
    `AceCombatZero.exe` launcher in `<out>`, and writes `disc_path.txt`.
@@ -117,8 +170,10 @@ stay in `<out>`, never in the repository.
 - **Tool check fails though MSYS2 is installed.** Pass `--msys2 DIR`. Install the
   packages in a UCRT64 shell, not MSYS or MINGW64.
 - **Build runs out of memory.** `--jobs 1`; rerun to resume.
-- **Vulkan SDK not found.** Open a new terminal after installing it, and check
-  `$env:VULKAN_SDK`.
+- **Vulkan headers missing.** Install `mingw-w64-ucrt-x86_64-vulkan-headers` and
+  `mingw-w64-ucrt-x86_64-vulkan-loader` in MSYS2 (`Setup-ACZero.bat` does this).
+- **The tools download fails.** Check the connection and run `Setup-ACZero.bat`
+  again; a download that does not match the expected SHA-256 is discarded.
 - **Start over.** Delete `<out>` (your own folder) or use `--force`.
 
 Per-step logs: `<out>\logs`.
@@ -126,11 +181,11 @@ Per-step logs: `<out>\logs`.
 ## What is and is not in the repository
 
 In the repo: this script, its test, the recompiler and VU1 compiler, the
-runtime, `config/zero`, and the launcher source.
+runtime, the shaders (source and compiled), `config/zero`, and the launcher source.
 
 Never in the repo: your disc, `SLUS_213.46`, `generated-zero`, the build, the
 VU1 captures and the compiled VU1 programs. The script writes only inside
-`--out`. The default `build\aczero` is already ignored by git.
+`--out`. The default `build\aczero` and the `.tools` folder are ignored by git.
 
 ## Tests
 

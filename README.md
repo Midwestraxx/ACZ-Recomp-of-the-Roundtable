@@ -38,29 +38,23 @@ Unlike the Ace Combat 5 port, AC Zero draws everything through the emulated GS a
 
 ## What you need
 
-- **The game.** The US release, serial SLUS-21346, as an ISO or as the extracted disc files. Other regions won't work because the config files are tied to addresses in the US executable.
-- **64-bit Windows** and a GPU with a Vulkan driver.
-- **[MSYS2](https://www.msys2.org)**, for GCC and SDL3. In the MSYS2 UCRT64 shell run:
+- **The game.** The US release, serial SLUS-21346, as an ISO. Other regions won't work because the config files are tied to addresses in the US executable.
+- **64-bit Windows 10 or 11** and a GPU with a Vulkan driver.
+- **An internet connection the first time** and about 3 GB of free disk space.
 
-  ```
-  pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-zlib
-  ```
-
-  GCC 15 or newer is required (the generated code relies on `[[gnu::musttail]]`).
-- **The [Vulkan SDK](https://vulkan.lunarg.com)**, for `glslc`.
-- **Python 3**, standard library only.
+That's all. The build tools are downloaded for you (below). No pre-built game is distributed: every player builds their own from their own disc.
 
 ## The short way
 
-**Easiest:** double-click `Setup-ACZero.bat` in the repository folder. It checks for MSYS2 (with gcc, cmake, ninja, SDL3 and zlib), the Vulkan SDK and Python, offers to install anything missing with winget (asking first; the Vulkan SDK installer asks for administrator rights), asks for your ISO, and then runs the setup script below. No pre-built game is distributed: every player builds their own from their own disc.
+Double-click `Setup-ACZero.bat` in the repository folder. It downloads a private copy of the build tools (MSYS2 with GCC, CMake, SDL3, the Vulkan headers and Python) into `.tools` inside this folder, with nothing installed in Windows and no administrator rights. Then it asks for your ISO, checks the executable, recompiles, builds and packages the game, and offers to delete the tools again. Then double-click `build\aczero\AceCombatZero.exe`.
 
-Or run the setup script yourself, once the tools are installed:
+If you already have MSYS2 with the packages listed in [docs/SETUP.md](docs/SETUP.md), the batch file uses it, or you can run the setup script yourself:
 
 ```powershell
 python tools/setup/setup_aczero.py --iso "C:\path\to\Ace Combat Zero - The Belkan War (USA).iso"
 ```
 
-It reads your own ISO, checks the executable, recompiles, builds and packages the game. It stops with a clear message if something is missing. Options, the stages, time and disk estimates and troubleshooting are in [docs/SETUP.md](docs/SETUP.md). If you prefer to do it by hand, use the manual steps below.
+Options, the stages, time and disk estimates and troubleshooting are in [docs/SETUP.md](docs/SETUP.md). If you prefer to do it by hand, use the manual steps below; they need the tools in that file's table.
 
 ## The manual way
 

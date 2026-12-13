@@ -1,9 +1,14 @@
 build/
+# Build tools that Setup-ACZero.bat downloads (a private MSYS2)
+.tools/
 generated/
 *.o
 *.obj
 *.exe
 *.spv
+# The project's own shaders, compiled, so players need no shader compiler
+# (tools/check_shaders.py keeps them in step with runtime/shaders/).
+!runtime/shaders/spv/*.spv
 
 *_log.txt
 logs_*.txt

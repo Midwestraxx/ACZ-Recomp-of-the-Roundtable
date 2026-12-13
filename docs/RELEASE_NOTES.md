@@ -47,7 +47,11 @@ series of themed commits.
   and a fix: the sound driver started in mono mode, so every sound was mono
   even with the game's Sound option on Surround.
 - **Setup:** `Setup-ACZero.bat` and `tools/setup/setup_aczero.py` build the
-  game from the player's own disc image (`docs/SETUP.md`).
+  game from the player's own disc image (`docs/SETUP.md`). The batch file
+  downloads a private copy of the build tools (MSYS2, checked against a fixed
+  SHA-256) into `.tools` when none are installed: no installs, no
+  administrator rights. The compiled shaders are in the repository, so no
+  Vulkan SDK is needed (`tools/check_shaders.py` keeps them in step).
 - **Content audit:** `tools/audit/content_audit.py` checks every tracked file
   and every commit for material from the game (`docs/CONTENT_AUDIT.md`).
 - **Tools:** per-step GPU timers (`PS2_GPU_PROFILE=1`), pace and tracking logs,

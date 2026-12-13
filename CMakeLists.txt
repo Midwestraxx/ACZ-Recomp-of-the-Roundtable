@@ -202,9 +202,15 @@ target_compile_options(gsreplay PRIVATE
     -Wno-unused-parameter -Wno-unused-variable -Wno-unused-but-set-variable
     $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>)
 
+# Shaders: compiled with glslc when it is installed (the Vulkan SDK or the
+# MSYS2 shaderc package), otherwise the compiled copies in runtime/shaders/spv
+# are used. glslc gives the same bytes on every machine; check_shaders.py
+# fails when the copies no longer match the sources.
 find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/Bin")
-if(NOT GLSLC)
-  message(FATAL_ERROR "glslc not found; it ships with the Vulkan SDK")
+if(GLSLC)
+  message(STATUS "Shaders: compiled with ${GLSLC}")
+else()
+  message(STATUS "Shaders: glslc not found, using runtime/shaders/spv")
 endif()
 
 set(SHADER_OUT "${CMAKE_BINARY_DIR}/shaders")
@@ -212,12 +218,21 @@ file(MAKE_DIRECTORY "${SHADER_OUT}")
 set(SPV_FILES)
 foreach(SH gs.vert gs.frag gs_zcopy.frag colclip.frag present.vert present.frag
            rn_vis.frag rn_sun.vert rn_sun.frag mesh.vert mesh.frag ao.frag)
-  add_custom_command(
-    OUTPUT "${SHADER_OUT}/${SH}.spv"
-    COMMAND "${GLSLC}" -O "${CMAKE_SOURCE_DIR}/runtime/shaders/${SH}"
-            -o "${SHADER_OUT}/${SH}.spv"
-    DEPENDS "${CMAKE_SOURCE_DIR}/runtime/shaders/${SH}"
-    COMMENT "glslc ${SH}")
+  if(GLSLC)
+    add_custom_command(
+      OUTPUT "${SHADER_OUT}/${SH}.spv"
+      COMMAND "${GLSLC}" -O "${CMAKE_SOURCE_DIR}/runtime/shaders/${SH}"
+              -o "${SHADER_OUT}/${SH}.spv"
+      DEPENDS "${CMAKE_SOURCE_DIR}/runtime/shaders/${SH}"
+      COMMENT "glslc ${SH}")
+  else()
+    add_custom_command(
+      OUTPUT "${SHADER_OUT}/${SH}.spv"
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+              "${CMAKE_SOURCE_DIR}/runtime/shaders/spv/${SH}.spv" "${SHADER_OUT}/${SH}.spv"
+      DEPENDS "${CMAKE_SOURCE_DIR}/runtime/shaders/spv/${SH}.spv"
+      COMMENT "prebuilt ${SH}.spv")
+  endif()
   list(APPEND SPV_FILES "${SHADER_OUT}/${SH}.spv")
 endforeach()
 add_custom_target(shaders ALL DEPENDS ${SPV_FILES})

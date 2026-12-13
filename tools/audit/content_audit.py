@@ -97,6 +97,23 @@ FORBIDDEN_NAME = re.compile(
     r"|\.(iso|elf|irx|pac|tbl|gim|tm2|pss|vag|p3d|pbd|wad|ps2mc|mcd|spv|png|jpg|dds)$",
     re.I)
 ADDR_LO, ADDR_HI = 0x00080000, 0x02000000   # guest RAM addresses: allowed
+
+# The project's own shaders, compiled to SPIR-V so players need no shader
+# compiler. Allowed only in runtime/shaders/spv, named after a shader source
+# beside it, and starting with the SPIR-V magic number; tools/check_shaders.py
+# recompiles the sources and fails on any byte of difference.
+SPV_DIR = "runtime/shaders/spv/"
+SPV_MAGIC = b"\x03\x02\x23\x07"
+
+
+def own_shader(path, raw=None):
+    if not (path.startswith(SPV_DIR) and path.endswith(".spv")):
+        return False
+    if "/" in path[len(SPV_DIR):]:
+        return False
+    if not os.path.isfile("runtime/shaders/" + path[len(SPV_DIR):-4]):
+        return False
+    return raw is None or raw[:4] == SPV_MAGIC
 HEX8 = re.compile(r"(?<![0-9A-Za-z_])(?:0x)?([0-9A-Fa-f]{8})(?:[uUlL]{0,3})(?![0-9A-Za-z_])")
 
 PATTERNS = {
@@ -320,10 +337,18 @@ def main():
     own = [p for p in files if not p.startswith(THIRD_PARTY)]
     checked_lines = 0
 
+    shaders = set()
     for p in files:
+        if own_shader(p, open(p, "rb").read()):
+            shaders.add(p)
+            rep.note["shader allowed: %s (compiled from the project's own %s)"
+                     % (p, p[len(SPV_DIR):-4])] += 1
+            continue
         if FORBIDDEN_NAME.search(p):
             rep.add("inventory", p, "game file type or recompiler output")
     for p in own:
+        if p in shaders:
+            continue
         raw = open(p, "rb").read()
         text = text_of(raw)
         if text is None:
@@ -359,7 +384,7 @@ def main():
         for sha, p in blobs.items():
             if git("cat-file", "-t", sha).strip() != b"blob":
                 continue
-            if FORBIDDEN_NAME.search(p):
+            if FORBIDDEN_NAME.search(p) and not own_shader(p):
                 history[p]["inventory"] += 1
             text = text_of(git("cat-file", "-p", sha))
             if text is None:

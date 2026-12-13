@@ -30,6 +30,7 @@ EXPECTED = (
     ('test_analysis.py', 'SLUS_213.46) not found', 'SKIP', 'needs ZERO_ELF'),
     ('test_decode.py', 'SLUS_213.46) not found', 'SKIP', 'needs ZERO_ELF'),
     ('test_mix.py', 'SLUS_213.46) not found', 'SKIP', 'needs ZERO_ELF'),
+    ('check_shaders.py', 'glslc not found', 'SKIP', 'needs glslc'),
 )
 
 

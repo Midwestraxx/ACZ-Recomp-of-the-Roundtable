@@ -40,7 +40,8 @@ ALL_STAGES = STAGES + EXTRA_STAGES
 PACMAN_LINE = ("pacman -S --needed mingw-w64-ucrt-x86_64-gcc "
                "mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja "
                "mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 "
-               "mingw-w64-ucrt-x86_64-zlib")
+               "mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-vulkan-headers "
+               "mingw-w64-ucrt-x86_64-vulkan-loader")
 
 
 class SetupError(Exception):
@@ -394,20 +395,22 @@ def stage_tools(ctx):
     if not os.path.isfile(os.path.join(ctx.msys, "ucrt64", "lib", "libz.a")):
         problems.append(("zlib static library (libz.a)",
                          "pacman -S mingw-w64-ucrt-x86_64-zlib (MSYS2 UCRT64 shell)"))
+    # Shaders: glslc is optional; without it the build uses the compiled
+    # copies in runtime/shaders/spv (the same bytes glslc gives).
     glslc = which("glslc")
-    if not glslc:
-        problems.append(("glslc (Vulkan SDK)",
-                         "Install the Vulkan SDK from https://vulkan.lunarg.com/sdk/home "
-                         "and make sure the VULKAN_SDK environment variable is set "
-                         "(the installer does this; open a NEW terminal afterwards)."))
-    else:
-        found["glslc"] = glslc
+    found["glslc"] = glslc or "not installed: using runtime/shaders/spv"
+    # Vulkan headers and import library: MSYS2's packages or the Vulkan SDK.
     vk = os.environ.get("VULKAN_SDK")
-    if not vk:
-        problems.append(("VULKAN_SDK environment variable",
-                         "The Vulkan SDK installer sets it; open a new terminal after installing."))
-    elif not os.path.isdir(os.path.join(vk, "Include", "vulkan")):
-        problems.append(("Vulkan headers in %%VULKAN_SDK%%\\Include", "Reinstall the Vulkan SDK."))
+    ucrt = os.path.join(ctx.msys, "ucrt64")
+    if os.path.isfile(os.path.join(ucrt, "include", "vulkan", "vulkan.h")) and \
+            os.path.isfile(os.path.join(ucrt, "lib", "libvulkan-1.dll.a")):
+        found["vulkan"] = "MSYS2 vulkan-headers and vulkan-loader"
+    elif vk and os.path.isfile(os.path.join(vk, "Include", "vulkan", "vulkan.h")):
+        found["vulkan"] = "Vulkan SDK " + vk
+    else:
+        problems.append(("Vulkan headers",
+                         "pacman -S --needed mingw-w64-ucrt-x86_64-vulkan-headers "
+                         "mingw-w64-ucrt-x86_64-vulkan-loader (MSYS2 UCRT64 shell)"))
     for mod in ("ps2recomp", "vurecomp"):
         if not os.path.isdir(os.path.join(REPO, "tools", mod)):
             problems.append(("tools/" + mod, "This script must run from a full checkout."))

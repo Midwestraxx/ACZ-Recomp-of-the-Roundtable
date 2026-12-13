@@ -1,115 +1,131 @@
-# One-step Windows setup: installs the build tools if they are missing (asking
+# One-step Windows setup: gets the build tools if they are missing (asking
 # first), then builds the game from your own disc image with setup_aczero.py.
 #   Setup-ACZero.bat                       (double-click; asks for the ISO)
 #   Setup-ACZero.bat -Iso "C:\path\to\game.iso" [-Jobs 6] [-Yes] [-DryRun]
-# What it may install, each only after you say yes:
-#   MSYS2 (winget MSYS2.MSYS2), then in it gcc, cmake, ninja, pkgconf, SDL3, zlib
-#   Vulkan SDK (winget KhronosGroup.VulkanSDK; asks for administrator rights)
-#   Python 3 (winget Python.Python.3.13)
-param([string]$Iso = $env:ACZERO_ISO, [int]$Jobs = 0, [switch]$Yes, [switch]$DryRun)
+#                    [-KeepTools] [-RemoveTools] [-ShaderCompiler]
+# The tools come from MSYS2, which also provides Python and the Vulkan headers.
+# An MSYS2 already in MSYS2_ROOT or C:\msys64 is used as it is. Otherwise a
+# private copy is downloaded into .tools\msys64 in this folder: nothing is
+# installed in Windows, no administrator rights are needed, and deleting the
+# folder removes it. The shaders come compiled (runtime/shaders/spv), so no
+# Vulkan SDK is needed. -ShaderCompiler adds glslc (MSYS2 shaderc) for changing
+# the shaders, and keeps the tools.
+param([string]$Iso = $env:ACZERO_ISO, [int]$Jobs = 0, [switch]$Yes, [switch]$DryRun,
+      [switch]$KeepTools, [switch]$RemoveTools, [switch]$ShaderCompiler)
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is far faster without it
 $repo = Split-Path (Split-Path $PSScriptRoot)
-$msys = if ($env:MSYS2_ROOT) { $env:MSYS2_ROOT } else { 'C:\msys64' }
-$packages = 'gcc cmake ninja pkgconf sdl3 zlib' -split ' ' | ForEach-Object { "mingw-w64-ucrt-x86_64-$_" }
+$packages = 'gcc cmake ninja pkgconf sdl3 zlib vulkan-headers vulkan-loader python' -split ' ' |
+    ForEach-Object { "mingw-w64-ucrt-x86_64-$_" }
+if ($ShaderCompiler) { $packages += 'mingw-w64-ucrt-x86_64-shaderc'; $KeepTools = $true }
+
+# The MSYS2 base archive, pinned: the same file and SHA-256 as on
+# https://github.com/msys2/msys2-installer/releases/tag/2026-11-20
+$baseName = 'msys2-base-x86_64-20261120.sfx.exe'
+$baseHash = '4F6DADFDB2C9BE5FC1938E30B635CB72BB4344C35E8B6FD225BC3250FCAB5897'
+$baseUrls = @("https://github.com/msys2/msys2-installer/releases/download/2026-11-20/$baseName",
+              "https://repo.msys2.org/distrib/x86_64/$baseName")
+
+$tools = Join-Path $repo '.tools'
+$private = Join-Path $tools 'msys64'
+if ($env:MSYS2_ROOT) { $msys = $env:MSYS2_ROOT }
+elseif (Test-Path 'C:\msys64\usr\bin\bash.exe') { $msys = 'C:\msys64' }
+else { $msys = $private }
+$isPrivate = ($msys -eq $private)
 
 function Say($t) { Write-Host $t }
 function Ask($q) {
     if ($Yes) { return $true }
     return (Read-Host "$q [y/N]") -match '^(y|yes)$'
 }
-function Need-Winget {
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        throw "winget is not available. Install 'App Installer' from the Microsoft Store, or install the tools by hand (docs/SETUP.md)."
-    }
-}
-function Winget-Install($id) {
-    Need-Winget
-    winget install --id $id -e --accept-package-agreements --accept-source-agreements
-    if ($LASTEXITCODE -ne 0) { throw "winget could not install $id (exit $LASTEXITCODE)" }
-}
-function Refresh-Env {
-    foreach ($n in 'VULKAN_SDK', 'Path') {
-        $m = [Environment]::GetEnvironmentVariable($n, 'Machine')
-        $u = [Environment]::GetEnvironmentVariable($n, 'User')
-        if ($n -eq 'Path') { $env:Path = "$m;$u" }
-        elseif ($m -or $u) { Set-Item "env:$n" ($(if ($u) { $u } else { $m })) }
-    }
-}
 function Msys($cmd) {
     $env:MSYSTEM = 'UCRT64'; $env:CHERE_INVOKING = '1'
     & "$msys\usr\bin\bash.exe" -lc $cmd | Out-Host
     return $LASTEXITCODE
 }
-function Find-Python {
-    foreach ($c in @(@('py', '-3'), @('python'))) {
-        if (-not (Get-Command $c[0] -ErrorAction SilentlyContinue)) { continue }
-        $a = @($c | Select-Object -Skip 1) + @('-c', 'import sys; print(sys.version_info >= (3, 8))')
-        try { $ok = & $c[0] @a 2>$null } catch { $ok = $null }
-        if ($ok -eq 'True') { return ,$c }
+function Get-Base {
+    New-Item -ItemType Directory -Force $tools | Out-Null
+    $file = Join-Path $tools $baseName
+    foreach ($u in $baseUrls) {
+        if (-not (Test-Path $file)) {
+            Say "Downloading $u"
+            try { Invoke-WebRequest -Uri $u -OutFile "$file.part" -UseBasicParsing; Move-Item "$file.part" $file }
+            catch { Say "  failed: $($_.Exception.Message)"; Remove-Item "$file.part" -ErrorAction SilentlyContinue; continue }
+        }
+        if ((Get-FileHash $file -Algorithm SHA256).Hash -eq $baseHash) { return $file }
+        Say "  the download does not match the expected SHA-256; discarding it"
+        Remove-Item $file
     }
-    return $null
+    throw "Could not download MSYS2. Check the internet connection and run this again."
 }
 
 Say "Ace Combat Zero setup"
-Say "Repository: $repo"
+Say "Folder: $repo"
 Say ""
 
-# 1. MSYS2 and the compiler packages
+# 1. MSYS2 (compiler, cmake, ninja, SDL3, zlib, Vulkan headers, Python)
 if (-not (Test-Path "$msys\usr\bin\bash.exe")) {
-    Say "MSYS2 (compiler environment) is not installed in $msys."
-    if (-not (Ask "Install MSYS2 with winget now?")) { throw "MSYS2 is needed: https://www.msys2.org/" }
-    Winget-Install 'MSYS2.MSYS2'
-    if (-not (Test-Path "$msys\usr\bin\bash.exe")) { throw "MSYS2 did not appear in $msys; pass its folder in MSYS2_ROOT." }
+    Say "The build tools are not here yet. They come from MSYS2: a private copy goes"
+    Say "into $private (about 40 MB to download for the base, then about 300 MB of"
+    Say "packages; about 2 GB on disk). Nothing is installed in Windows and no"
+    Say "administrator rights are needed."
+    if ($DryRun) { Say "(dry run: not downloading)"; exit 0 }
+    if (-not (Ask "Download the build tools now?")) { throw "The build tools are needed. See docs/SETUP.md for installing them yourself." }
+    $sfx = Get-Base
+    Say "Unpacking MSYS2..."
+    # The archive may return before it has finished; wait for the process itself.
+    $p = Start-Process -FilePath $sfx -ArgumentList '-y', "-o$tools" -Wait -PassThru -WindowStyle Hidden
+    if ($p.ExitCode -ne 0 -or -not (Test-Path "$msys\usr\bin\bash.exe")) { throw "Unpacking MSYS2 failed ($sfx, exit $($p.ExitCode))." }
+    Remove-Item $sfx
+    Say "Starting MSYS2 for the first time (sets up its package signing keys)..."
+    $null = Msys "true"
+}
+if (-not (Test-Path "$msys\etc\pacman.d\gnupg\pubring.gpg")) {
+    # The first start normally does this; do it if it did not.
+    if ((Msys "pacman-key --init && pacman-key --populate msys2") -ne 0) { throw "Could not set up the MSYS2 package keys in $msys." }
 }
 $missing = @($packages | Where-Object { (Msys "pacman -Q $_ >/dev/null 2>&1") -ne 0 })
 if ($missing.Count) {
-    Say "Missing MSYS2 packages: $($missing -join ', ')"
-    if (-not (Ask "Update MSYS2 and install them now?")) { throw "Install them in an MSYS2 UCRT64 shell: pacman -S --needed $($packages -join ' ')" }
-    # The first update may only update pacman itself and close; the second finishes.
-    $null = Msys "pacman -Syu --noconfirm"
-    $null = Msys "pacman -Syu --noconfirm"
-    if ((Msys "pacman -S --needed --noconfirm $($packages -join ' ')") -ne 0) { throw "pacman could not install the packages" }
-}
-Say "ok  MSYS2 UCRT64 tools"
-
-# 2. Vulkan SDK (glslc and the Vulkan headers)
-Refresh-Env
-if (-not $env:VULKAN_SDK -or -not (Test-Path "$env:VULKAN_SDK\Include\vulkan")) {
-    Say "The Vulkan SDK (shader compiler and headers) is not installed."
-    if (-not (Ask "Install the Vulkan SDK with winget now? (Windows asks for administrator rights)")) {
-        throw "The Vulkan SDK is needed: https://vulkan.lunarg.com/sdk/home"
-    }
-    Winget-Install 'KhronosGroup.VulkanSDK'
-    Refresh-Env
-    if (-not $env:VULKAN_SDK) {
-        $sdk = Get-ChildItem 'C:\VulkanSDK' -Directory -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
-        if ($sdk) { $env:VULKAN_SDK = $sdk.FullName } else { throw "VULKAN_SDK is not set; open a new terminal and run this again." }
+    Say "MSYS2 packages to install: $($missing -join ', ')"
+    if ($DryRun) { Say "(dry run: not installing)" }
+    else {
+        if (-not ($isPrivate -or (Ask "Update MSYS2 in $msys and install them now?"))) {
+            throw "Install them in an MSYS2 UCRT64 shell: pacman -S --needed $($packages -join ' ')"
+        }
+        # The first update may only update pacman itself and close; the second finishes.
+        $null = Msys "pacman -Syu --noconfirm"
+        $null = Msys "pacman -Syu --noconfirm"
+        if ((Msys "pacman -S --needed --noconfirm $($packages -join ' ')") -ne 0) { throw "pacman could not install the packages" }
+        if ($isPrivate) { $null = Msys "pacman -Scc --noconfirm >/dev/null" }   # drop the download cache
     }
 }
-Say "ok  Vulkan SDK $env:VULKAN_SDK"
-
-# 3. Python
-$py = Find-Python
-if (-not $py) {
-    Say "Python 3.8 or newer is not installed."
-    if (-not (Ask "Install Python 3 with winget now?")) { throw "Python 3 is needed: https://www.python.org/downloads/" }
-    Winget-Install 'Python.Python.3.13'
-    Refresh-Env
-    $py = Find-Python
-    if (-not $py) { throw "Python was installed but is not on PATH yet; open a new terminal and run this again." }
-}
-Say "ok  Python ($($py -join ' '))"
+$py = "$msys\ucrt64\bin\python.exe"
+if (-not $DryRun -and -not (Test-Path $py)) { throw "Python is missing from $msys\ucrt64\bin." }
+Say "ok  build tools in $msys"
 Say ""
 
-# 4. The disc image, then the build
+# 2. The disc image, then the build
 while (-not $Iso -or -not (Test-Path -LiteralPath $Iso -PathType Leaf)) {
     if ($Iso) { Say "Not found: $Iso" }
     $Iso = (Read-Host "Full path of your Ace Combat Zero (USA) ISO").Trim('"', ' ')
 }
-$setup = @($py | Select-Object -Skip 1) + @('-u', "$repo\tools\setup\setup_aczero.py", '--iso', $Iso, '--msys2', $msys)
+$setup = @('-u', "$repo\tools\setup\setup_aczero.py", '--iso', $Iso, '--msys2', $msys)
 if ($Jobs -gt 0) { $setup += @('--jobs', "$Jobs") }
 if ($Yes) { $setup += '--yes' }
 if ($DryRun) { $setup += '--dry-run' }
 Say "Building (this takes a while the first time; an interrupted build resumes)..."
-& $py[0] @setup
-exit $LASTEXITCODE
+& $py @setup
+$rc = $LASTEXITCODE
+if ($rc -ne 0) { exit $rc }
+
+# 3. The private tools are only needed to build again (after an update).
+if ($isPrivate -and -not $DryRun -and -not $KeepTools) {
+    $gb = [math]::Round(((Get-ChildItem $tools -Recurse -File -Force -ErrorAction SilentlyContinue |
+        Measure-Object Length -Sum).Sum) / 1GB, 1)
+    Say ""
+    if ($RemoveTools -or (Ask "Delete the build tools ($gb GB in .tools) now? The game does not need them; setup downloads them again if you rebuild.")) {
+        Remove-Item -Recurse -Force $tools
+        Say "Removed $tools"
+    }
+}
+exit 0
