@@ -107,7 +107,7 @@ Say ""
 # 2. The disc image, then the build
 while (-not $Iso -or -not (Test-Path -LiteralPath $Iso -PathType Leaf)) {
     if ($Iso) { Say "Not found: $Iso" }
-    $Iso = (Read-Host "Full path of your Ace Combat Zero (USA) ISO").Trim('"', ' ')
+    $Iso = (Read-Host "Full path of your Ace Combat Zero (USA) ISO, or drag the ISO into this window, then press Enter").Trim('"', "'", ' ')
 }
 $setup = @('-u', "$repo\tools\setup\setup_aczero.py", '--iso', $Iso, '--msys2', $msys)
 if ($Jobs -gt 0) { $setup += @('--jobs', "$Jobs") }
