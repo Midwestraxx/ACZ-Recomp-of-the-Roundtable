@@ -1,6 +1,6 @@
 # ACZ-Recomp-of-the-Roundtable
 
-A static recompilation tool for Ace Combat Zero, maintained by [Midwestraxx](https://github.com/Midwestraxx). It contains no game code or assets, and it builds a Windows version of the game on your own PC from your own copy. An unofficial fan project, not made or endorsed by the game's publisher.
+A static recompilation tool, and custom graphics and sound improvements, for Ace Combat Zero maintained by [Midwestraxx](https://github.com/Midwestraxx). It contains no game code or assets, and it builds a Windows version of the game on your own PC from your own PS2 game copy. An unofficial fan project, not made or endorsed by the game's publisher.
 
 ## Notice
 
@@ -16,7 +16,7 @@ This is an independent project. It is not affiliated with, reviewed by or endors
 
 ## ps2recomp: Ace Combat Zero
 
-A static recompilation tool for **Ace Combat Zero: The Belkan War** (PS2, NTSC-U, SLUS-21346) on Windows: the recompiler, its configuration for this game, and the runtime the result runs on. The recompiled game is not part of this repository; you build it yourself from your own disc.
+A static recompilation tool for **Ace Combat Zero: The Belkan War** (PS2, NTSC-U, SLUS-21346) on Windows: the recompiler, its configuration for this game, the custom improvements for the game, and the runtime the result runs on. The neither the original nor recompiled game is part of this repository; you build it yourself from your own disc.
 
 The game's main CPU code isn't emulated. A Python tool reads the original executable and translates every function into C ahead of time. GCC then compiles that together with a runtime that stands in for the rest of the console: the GS (drawn through Vulkan), the VU vector units, SPU2 audio, the IPU for the movies, the IOP modules, memory cards and controllers. What you get at the end is a normal `aczero.exe`.
 
