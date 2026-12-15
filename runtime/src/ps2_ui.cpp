@@ -2,6 +2,7 @@
 #include "ps2_ui.h"
 #include "ps2_settings.h"
 #include "ps2_jetfix.h"
+#include "ps2_psm.h"
 #include "ps2_game.h"
 #include "ps2_texdump.h"
 #include "ps2_texrep.h"
@@ -1253,6 +1254,18 @@ void tab_trial() {
                 "slightly. On by default.");
     ImGui::EndDisabled();
     if (!jet_ok)
+        ImGui::TextDisabled("  not available in this build");
+    ImGui::SeparatorText("Flight (trial)");
+    bool psm_ok = ps2_psm_available() != 0;
+    ImGui::BeginDisabled(!psm_ok);
+    trial_check("Post-stall manoeuvres: cobra and kulbit", PS2_X_PSM, &ps2_cfg.post_stall,
+                "Below about 550 km/h (300 knots), press L1 and R1 together and pull up. Let go "
+                "and the nose flips up past vertical and back (cobra); keep holding and it goes "
+                "all the way round (kulbit). Costs speed, with a short cooldown. Not in the original game. Idea, "
+                "behaviour and values from the PC mod ACZ Enhanced Gunplay by Volcano Water, "
+                "Gamingroach and SuperOstrich. Off by default.");
+    ImGui::EndDisabled();
+    if (!psm_ok)
         ImGui::TextDisabled("  not available in this build");
 }
 

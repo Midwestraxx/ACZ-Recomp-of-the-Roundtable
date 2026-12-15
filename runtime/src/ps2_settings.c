@@ -391,6 +391,7 @@ static const cfg_field fields[] = {
     FI("trial", "smaller_transparency_copies", small_date_copies, "1 copy only what each see-through draw needs"),
     FI("trial", "skip_repeated_texture_conversion", skip_tex_decode, "1 do not convert unchanged textures again"),
     FI("trial", "jet_replay_fix", jet_replay_fix, "1 fix jets jumping in replays (AC Zero; on by default)"),
+    FI("flight", "post_stall_manoeuvres", post_stall, "1 cobra/kulbit with accelerate+brake and pull-up (AC Zero; idea: ACZ Enhanced Gunplay; off by default)"),
     FI("postfx", "fxaa", fxaa, "1 on"),
     FF("postfx", "sharpen", sharpen, "0..1"),
     FI("postfx", "deband", deband, "smooth colour steps in skies: 0 off, 1 normal, 2 strong"),
@@ -527,10 +528,11 @@ static int trial_env(int which) {
     static int cached[PS2_X_COUNT], done;
     if (!__atomic_load_n(&done, __ATOMIC_ACQUIRE)) {
         const char *d = getenv("PS2_DATE_RECT"), *t = getenv("PS2_TEX_SKIP");
-        const char *j = getenv("PS2_JET_FIX");
+        const char *j = getenv("PS2_JET_FIX"), *m = getenv("PS2_PSM");
         cached[PS2_X_DATE] = d && *d ? atoi(d) != 0 : -1;
         cached[PS2_X_TEXSKIP] = t && *t ? *t != '0' : -1;
         cached[PS2_X_JETFIX] = j && *j ? atoi(j) != 0 : -1;
+        cached[PS2_X_PSM] = m && *m ? atoi(m) != 0 : -1;
         __atomic_store_n(&done, 1, __ATOMIC_RELEASE);
     }
     return cached[which];
@@ -545,6 +547,7 @@ int ps2_trial(int which) {
     switch (which) {
     case PS2_X_DATE:    return ps2_cfg.small_date_copies;
     case PS2_X_TEXSKIP: return ps2_cfg.skip_tex_decode;
+    case PS2_X_PSM:     return ps2_cfg.post_stall;
     default:            return ps2_cfg.jet_replay_fix;
     }
 }
@@ -564,9 +567,9 @@ void ps2_trial_poll(unsigned long long field) {
         time_t t = time(NULL);
         strftime(clock, sizeof clock, "%H:%M:%S", localtime(&t));
         ps2_log("trial: at %s, field %llu: smaller transparency copies %s, skip repeated "
-                "texture conversion %s, replay jet fix %s", clock, field,
+                "texture conversion %s, replay jet fix %s, post-stall manoeuvres %s", clock, field,
                 now[PS2_X_DATE] ? "on" : "off", now[PS2_X_TEXSKIP] ? "on" : "off",
-                now[PS2_X_JETFIX] ? "on" : "off");
+                now[PS2_X_JETFIX] ? "on" : "off", now[PS2_X_PSM] ? "on" : "off");
     }
 }
 

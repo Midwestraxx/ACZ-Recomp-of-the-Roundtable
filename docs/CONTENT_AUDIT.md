@@ -5,7 +5,7 @@ a Bandai Namco Entertainment title. A script checks this against your own copy
 of the game, so anyone can repeat the audit and get the same result.
 
 - Tool: `tools/audit/content_audit.py`
-- Last run: 2026-12-13, on 309 tracked files (231 checked line by line, about
+- Last run: 2026-12-13, on 315 tracked files (237 checked line by line, about
   65,000 lines; the 78 in `third_party/` are listed with their licences)
 - Result: **PASS, 0 findings**, and no pattern match in any earlier version of
   any file in the history

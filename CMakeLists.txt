@@ -54,6 +54,8 @@ set(RUNTIME_SOURCES
     runtime/src/ps2_aspect_rule.c
     runtime/src/ps2_sound_rule.c
     runtime/src/ps2_jetfix.c
+    runtime/src/ps2_psm.c
+    runtime/src/ps2_psm_hook.c
     runtime/src/ps2_mission.c
     runtime/src/ps2_gfxq.c
     runtime/src/ps2_gs.c
@@ -179,6 +181,8 @@ list(REMOVE_ITEM REPLAY_SOURCES runtime/src/ps2_main.c
                                 runtime/src/ps2_hook.c
                                 runtime/src/ps2_aspect.c
                                 runtime/src/ps2_jetfix.c
+                                runtime/src/ps2_psm.c
+                                runtime/src/ps2_psm_hook.c
                                 runtime/src/ps2_patch.c
                                 runtime/src/ps2_params.c)
 list(APPEND REPLAY_SOURCES runtime/src/ps2_replay.c)

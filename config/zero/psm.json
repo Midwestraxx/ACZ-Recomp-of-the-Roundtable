@@ -1,0 +1,17 @@
+{
+  "_credit": "Behaviour and values follow the PC mod ACZ Enhanced Gunplay (maneuvers.ini) by Volcano Water, Gamingroach and SuperOstrich. All credit to them. Values only.",
+  "max_speed_kmh": 550,
+  "pitch_boost": 3.6,
+  "base_pitch_deg_s": 54,
+  "speed_drain": 0.18,
+  "speed_floor": 0.55,
+  "cobra_angle_deg": 120,
+  "kulbit_angle_deg": 360,
+  "max_time_s": 6,
+  "recover_time_s": 1.2,
+  "cooldown_s": 1.0,
+  "pitch_threshold": 0.5,
+  "speed_to_kmh": 33,
+  "kind": 0,
+  "lead_s": 0.11
+}

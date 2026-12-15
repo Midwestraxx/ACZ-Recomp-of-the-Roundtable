@@ -2,6 +2,7 @@
 #include "ps2_settings.h"
 #include "ps2_hle.h"
 #include "ps2_jetfix.h"
+#include "ps2_psm.h"
 #include "ps2_capture.h"
 #include "ps2_vk.h"
 #include "ps2_modapi.h"
@@ -607,6 +608,7 @@ unsigned ps2_vblank_budget(void) { return 0u; }
 
 /* ps2_jetfix.c hooks guest functions, and a replay runs none. */
 int  ps2_jetfix_available(void) { return 0; }
+int  ps2_psm_available(void) { return 0; }
 int  ps2_jetfix_pause(void) { return 0; }
 void ps2_jetfix_resume(int paused) { (void)paused; }
 void ps2_jetfix_field(void) {}

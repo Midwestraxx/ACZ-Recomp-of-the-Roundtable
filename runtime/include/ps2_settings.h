@@ -59,6 +59,7 @@ typedef struct ps2_settings {
     int   small_date_copies; /* destination-alpha copies cover only the draw */
     int   skip_tex_decode;   /* skip a texture conversion whose input is unchanged */
     int   jet_replay_fix;    /* AC Zero: slerps round toward zero */
+    int   post_stall;        /* AC Zero: opt-in cobra/kulbit (post-stall manoeuvres) */
     int   ao;            /* 0 off, 1 on, 2 shading only (AC Zero experiment) */
     float ao_strength;   /* the most a pixel is darkened, 0..1 */
     float ao_mission[PS2_AO_MISSIONS + 1]; /* AC Zero: [ao_missions] multiplier of ao_strength
@@ -118,9 +119,9 @@ int  ps2_timing_forced(int which);
 void ps2_timing_poll(unsigned long long field);
 
 /* The trial options in force, under the same rule: PS2_DATE_RECT, PS2_TEX_SKIP,
- * and PS2_JET_FIX win over the setting.  All can change while
+ * PS2_JET_FIX and PS2_PSM win over the setting.  All can change while
  * playing. */
-enum { PS2_X_DATE, PS2_X_TEXSKIP, PS2_X_JETFIX, PS2_X_COUNT };
+enum { PS2_X_DATE, PS2_X_TEXSKIP, PS2_X_JETFIX, PS2_X_PSM, PS2_X_COUNT };
 int  ps2_trial(int which);
 int  ps2_trial_forced(int which);
 
