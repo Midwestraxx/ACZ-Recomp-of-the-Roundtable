@@ -3660,6 +3660,7 @@ static void ov_compose(VkCommandBuffer cmd, vk_frame *fr) {
         }
     }
     k = ov_k;
+    movie_shift(r->d, r->nd, (ps2_vk_vertex *)fr->ovptr, r->nv);
     vkCmdBindVertexBuffers(cmd, 0, 1, &fr->ovbuf, &zero);
     memset(&vp, 0, sizeof vp);
     vp.width = (float)iw;
@@ -3682,6 +3683,8 @@ static void ov_compose(VkCommandBuffer cmd, vk_frame *fr) {
         }
         sets[0] = d->tex != 0xFFFF && d->tex < ntextures && tex_set_of(d->tex)
                 ? draw_tex_set(d, r->v, r->nv) : white_set;
+        VkDescriptorSet mset = movie_set_of(d);
+        if (mset) sets[0] = mset;
         if (d->tex_rt && d->tex_rt <= RT_SLOTS) {
             vk_target *t = &rts[d->tex_rt - 1];
             VkImageLayout l = d->tex_depth ? t->dlayout : t->layout;
@@ -3738,6 +3741,7 @@ static void ov_compose(VkCommandBuffer cmd, vk_frame *fr) {
         pc.fogcol[1] = (float)((d->fogcol >> 8) & 0xFF) / 255.0f;
         pc.fogcol[2] = (float)((d->fogcol >> 16) & 0xFF) / 255.0f;
         pc.fogcol[3] = 1.0f;
+        movie_push(d, pc.tex_size, pc.img_size, &pc.flags[2]);
         vkCmdPushConstants(cmd, gs_layout,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof pc, &pc);
@@ -3901,6 +3905,7 @@ pc->fogcol[1] = (float)((d->fogcol >> 8) & 0xFF) / 255.0f;
 pc->fogcol[2] = (float)((d->fogcol >> 16) & 0xFF) / 255.0f;
 pc->fogcol[3] = 1.0f;
 pc->mesh_block = d->native == PS2_VK_NATIVE_MESH ? d->mblock : 0u;
+    movie_push(d, pc->tex_size, pc->img_size, &pc->flags[2]);
 }
 
 /* One line for a draw of the field PS2_TRACE_FRAME names. */
@@ -3952,6 +3957,8 @@ static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
     list_upload(cmd, fr);
 
     hd_pump(cmd, (u32)(fr - frames));
+    movie_pump(cmd);
+    movie_shift(rep_draws, rep_ndraws, (ps2_vk_vertex *)fr->vptr, rep_nverts);
 
     if (ov_enabled()) ov_scan();
 
@@ -4122,6 +4129,8 @@ static void render_list(VkCommandBuffer cmd, vk_frame *fr) {
             else if (d->tex != 0xFFFF && d->tex < ntextures
                      && tex_set_of(d->tex))
                 set = draw_tex_set(d, rep_verts, rep_nverts);
+            VkDescriptorSet mset = movie_set_of(d);
+            if (mset) set = mset;
         }
 
         if (!cur_fb_w) {
@@ -5634,6 +5643,7 @@ static void rec_one(int topology, const ps2_vk_state *st,
             && d->rt == (u16)st->rt && d->tex_rt == (u16)st->tex_rt
             && d->zrt == (u16)st->zrt
             && d->emitter == (u16)st->emitter
+            && d->movie == st->movie
             && d->tex_self == (u16)st->tex_self
             && d->tex_depth == (u16)st->tex_depth
             && d->tex_w == st->tex_w && d->tex_h == st->tex_h
@@ -5685,6 +5695,7 @@ static void rec_one(int topology, const ps2_vk_state *st,
     d->rt = (u16)st->rt;
     d->zrt = (u16)st->zrt;
     d->emitter = (u16)st->emitter;
+    d->movie = st->movie;
     d->native = rec_native_mark;
     d->tex_rt = (u16)st->tex_rt;
     d->tex_self = (u16)st->tex_self;

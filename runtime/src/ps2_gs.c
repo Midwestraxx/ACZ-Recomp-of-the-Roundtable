@@ -6,6 +6,7 @@
 #include "ps2_runtime.h"
 extern int ps2_gif_path;
 #include "ps2_vk.h"
+#include "ps2_movie.h"
 #include "ps2_settings.h"
 #include "ps2_hle.h"
 #include "ps2_statecap.h"
@@ -4186,11 +4187,19 @@ void ps2_gs_native_frame(float *xoff, float *yoff, float *zmax) {
     *zmax = (psm == 1) ? 16777215.0f : (psm >= 2 ? 65535.0f : 4294967295.0f);
 }
 
+static u32 gs_movie;          /* ps2_movie.h: the next sprite is a movie strip */
+
 static void vk_sprite(const gs_vtx *a, const gs_vtx *b) {
     ps2_vk_state st;
     ps2_vk_vertex q[4], t[6];
     int i;
     fill_state(&st);
+    /* Only for the 16-pixel-wide texture just uploaded: the mark may be an old
+     * one left in memory the game uses again for another packet. */
+    if (gs_movie && (gs_reg[GS_TRXREG] & 0xFFFull) == 16u
+        && ((gs_reg[GS_BITBLTBUF] >> 32) & 0x3FFFull) == (tex0_reg() & 0x3FFFull))
+        st.movie = gs_movie;
+    gs_movie = 0;
     vk_vertex(&q[0], a, 0, b, st.fst, st.tex_lod);
     vk_vertex(&q[2], b, 0, b, st.fst, st.tex_lod);
     if (st.tex_self && st.fst && st.fb_psm == PSM_CT16S
@@ -4526,6 +4535,9 @@ void ps2_gs_write_reg(u32 reg, u64 val) {
     case GS_XYZ3:
         vertex_kick((s32)(val & 0xFFFFull), (s32)((val >> 16) & 0xFFFFull),
                     (u32)((val >> 32) & 0xFFFFFFFFull), 0);
+        break;
+    case GS_TEXFLUSH:
+        gs_movie = (u32)(val >> 32) == PS2_MOVIE_MARK ? (u32)val : 0u;
         break;
     case GS_TRXDIR:
         gs_trxdir_hist[val & 3ull]++;

@@ -9,7 +9,7 @@ generated-zero/, or the directory named.  The build folders are kept under
 build/checks/, so later runs are incremental.
 
 Then every tools/check_*.py and tools/test_*.py runs, with those of
-tools/texpacks and tools/setup.  A check that needs something this machine does
+tools/texpacks, tools/movies and tools/setup.  A check that needs something this machine does
 not have is listed as skipped, and a failure already present upstream as a known
 failure; neither counts as a pass.  Exit code 1 means something else failed.
 test_vfs.py also reads a disc image when ZERO_DISC names one; test_analysis.py,
@@ -81,7 +81,7 @@ def check(path):
 
 def scripts():
     found = []
-    for folder, prefixes in (('', ('check_', 'test_')), ('texpacks', ('test_',)),
+    for folder, prefixes in (('', ('check_', 'test_')), ('texpacks', ('test_',)), ('movies', ('test_',)),
                              ('setup', ('test_',))):
         full = os.path.join(paths.TOOLS, folder)
         found += sorted(os.path.join(full, f) for f in os.listdir(full)

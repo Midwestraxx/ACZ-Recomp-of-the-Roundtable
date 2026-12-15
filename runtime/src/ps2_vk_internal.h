@@ -51,6 +51,7 @@ typedef struct {
     float nsun_z;
     u32 mvbase, mblock;
     u16 mcull;
+    u32 movie;               /* ps2_movie.h tag, 0: no movie strip */
 } vk_draw;
 
 typedef struct {
@@ -174,6 +175,12 @@ void barrier(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect,
 void hd_pump(VkCommandBuffer cmd, u32 slot);
 void vk_memory_watch(void);   /* ps2_video.c: HD texture limit from the system budget */
 
+
+/* ps2_vk_movie.c */
+void movie_pump(VkCommandBuffer cmd);
+void movie_shift(const vk_draw *draws, u32 nd, ps2_vk_vertex *verts, u32 nv);
+VkDescriptorSet movie_set_of(const vk_draw *d);
+void movie_push(const vk_draw *d, float tex_size[2], float img_size[2], u32 *wrap);
 
 /* ps2_vk_ao.c */
 extern VkShaderModule ao_fs;

@@ -2,6 +2,7 @@
 #include "ps2_jetfix.h"
 #include "ps2_psm.h"
 #include "ps2_fov.h"
+#include "ps2_movie.h"
 #include "ps2_runtime.h"
 #include "ps2_settings.h"
 #include "ps2_hle.h"
@@ -594,6 +595,7 @@ int main(int argc, char **argv) {
     ps2_jetfix_attach();
     ps2_psm_attach();
     ps2_fov_attach();
+    ps2_movie_attach();
     ps2_zero_aspect_attach();
     ps2_zero_sound_attach();
     if (disc && ps2_vfs_open(disc) != 0)

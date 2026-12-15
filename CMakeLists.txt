@@ -79,6 +79,7 @@ set(RUNTIME_SOURCES
     runtime/src/ps2_video.c
     runtime/src/ps2_vk_texstore.c
     runtime/src/ps2_vk_texhd.c
+    runtime/src/ps2_vk_movie.c
     runtime/src/ps2_vk_ao.c
     runtime/src/ps2_state.c
     runtime/src/ps2_capture.c
@@ -97,6 +98,9 @@ set(RUNTIME_SOURCES
     runtime/src/ps2_texseen.c
     runtime/src/ps2_texhd.c
     runtime/src/ps2_wic.c
+    runtime/src/ps2_mfvideo.c
+    runtime/src/ps2_movie.c
+    runtime/src/ps2_movie_hook.c
     runtime/src/ps2_ui.cpp
     runtime/src/rn/rn_census.c
     runtime/src/rn/rn_dump.c
@@ -147,8 +151,11 @@ target_link_libraries(${PS2_GAME} PRIVATE Threads::Threads m ${CMAKE_DL_LIBS}
                                   ${SDL3_LIBRARIES} Vulkan::Vulkan lua54 ${PS2_ZLIB})
 target_link_options(${PS2_GAME} PRIVATE -static-libstdc++ -static-libgcc)
 if(WIN32)
-  # Windows' imaging component, for JPEG replacement textures.
-  target_link_libraries(${PS2_GAME} PRIVATE windowscodecs ole32 uuid)
+  # Windows' imaging component, for JPEG replacement textures, and the
+  # identifiers of Media Foundation, for replacement movies (its functions are
+  # looked up while running).
+  target_link_libraries(${PS2_GAME} PRIVATE windowscodecs ole32 uuid
+                                    mfuuid)
 endif()
 
 option(PS2_HOOK_ENTRIES "patchable entry sleds in generated code, for mod hooks" ON)
@@ -185,6 +192,7 @@ list(REMOVE_ITEM REPLAY_SOURCES runtime/src/ps2_main.c
                                 runtime/src/ps2_psm.c
                                 runtime/src/ps2_psm_hook.c
                                 runtime/src/ps2_fov.c
+                                runtime/src/ps2_movie_hook.c
                                 runtime/src/ps2_patch.c
                                 runtime/src/ps2_params.c)
 list(APPEND REPLAY_SOURCES runtime/src/ps2_replay.c)
@@ -199,6 +207,9 @@ target_link_directories(gsreplay PRIVATE ${SDL3_LIBRARY_DIRS})
 target_link_libraries(gsreplay PRIVATE Threads::Threads m
                                        ${SDL3_LIBRARIES} Vulkan::Vulkan ${PS2_ZLIB})
 target_link_options(gsreplay PRIVATE -static-libstdc++ -static-libgcc)
+if(WIN32)
+  target_link_libraries(gsreplay PRIVATE windowscodecs ole32 uuid mfuuid)
+endif()
 if(PS2_DIAG)
   target_compile_definitions(gsreplay PRIVATE PS2_DIAG=1)
 endif()

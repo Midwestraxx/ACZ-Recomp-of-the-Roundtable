@@ -55,7 +55,8 @@ reorganised still installs:
 | Enhancer `custom.textures.zip` (GitHub release 0.24, or Nexus "Custom Textures 2.2"; also inside the Enhancer 0.23.6 release zip) | `ground-pack\textures\terrain` (16,868 tiles) and `hud-upgrade-weapon-diagrams` (18 hangar weapon diagrams) |
 | OstrichMods `Ace Combat Trilogy - HUD Upgrade.zip` (a zip inside a zip) | `hud-upgrade` (173 files; the AC04 and AC5 parts are left out) |
 | ModDB `Xbox_Switch_Buttons.7z` (Xbox & Switch Buttons for Ace Combat Zero) | `xbox-buttons` (5 Xbox prompts, recognised by their bytes; Square and Select swapped in `layout-modern`). The Switch-style pictures are left out |
-| PC-only mods (Enhancer plugins, FOV Adjust, the cutscene pack) | nothing: listed as not used |
+| PC-only mods (Enhancer plugins, FOV Adjust) | nothing: listed as not used |
+| The cutscene mod (FMV's Remastered) | nothing: it has [its own installer](HD_MOVIES.md) |
 
 - `--dry-run` shows the result without writing anything.
 - A file already in place with the same bytes is skipped, so running it again
