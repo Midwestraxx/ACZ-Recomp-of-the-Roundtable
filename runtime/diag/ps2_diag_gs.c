@@ -134,8 +134,8 @@ void ps2_diag_spr_write(u32 sadr, u32 qwc, u32 madr) {
 void ps2_watch_hit(u32 addr, u64 val, int width) {
     static u64 hits;
     if (++hits > 4000) return;
-    ps2_log("watch: %08X <- %0*llX (%d bytes)", addr, width * 2,
-            (unsigned long long)val, width);
+    ps2_log("watch: %08X <- %0*llX (%d bytes) ra=%08X", addr, width * 2,
+            (unsigned long long)val, width, ps2_cpu.r[31].uw[0]);
 #if PS2_TRACE_CALLS
     {
         unsigned i;

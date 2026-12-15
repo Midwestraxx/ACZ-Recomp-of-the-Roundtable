@@ -13,6 +13,7 @@ unsigned ps2_vblank_budget(void);
 void ps2_finish(const char *why);
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <pthread.h>
 #include <sched.h>
 #include <time.h>
@@ -1063,6 +1064,27 @@ static void deliver_vblank(void) {
     run_dmac_completions();
     run_deferred_rpc();
     vblank_delivered++;
+#if PS2_DIAG
+    {   /* PS2_RAM_DUMP=field,field,...: write EE RAM to ram_<field>.bin in the
+         * working folder (game data: local analysis only) */
+        static char list[256];
+        static int read_list;
+        if (!read_list) {
+            const char *e = PS2_DEVENV("PS2_RAM_DUMP");
+            read_list = 1;
+            if (e) snprintf(list, sizeof list, ",%s,", e);
+        }
+        char key[32];
+        snprintf(key, sizeof key, ",%llu,", (unsigned long long)vblank_delivered);
+        if (list[0] && strstr(list, key)) {
+            char name[64];
+            snprintf(name, sizeof name, "ram_%llu.bin", (unsigned long long)vblank_delivered);
+            FILE *f = fopen(name, "wb");
+            if (f) { fwrite(ps2_ram, 1, PS2_RAM_SIZE, f); fclose(f); }
+            ps2_log("ramdump: field %llu -> %s", (unsigned long long)vblank_delivered, f ? name : "(failed)");
+        }
+    }
+#endif
     {
         static int checked, want;
         if (!checked) {
