@@ -395,6 +395,15 @@ void aspect_controls() {
         changed(0);
 }
 
+static void fov_control() {
+    if (ImGui::SliderInt("Wider field of view", &ps2_cfg.fov_extra, 0, 30,
+                         ps2_cfg.fov_extra ? "+%d degrees" : "Off",
+                         ImGuiSliderFlags_AlwaysClamp)) changed(0);
+    help("Widens the in-flight camera (HUD, cockpit and third-person views) by this many "
+         "degrees. Cutscenes, menus and the hangar keep the game's framing. Ctrl+click to "
+         "type a value.");
+}
+
 void game_169_control() {
     bool on = ps2_cfg.game_169 != 0;
     if (ImGui::Checkbox("Start the game in 16:9", &on)) {
@@ -586,6 +595,7 @@ void tab_quick() {
     resolution_controls();
     aspect_controls();
     game_169_control();
+    fov_control();
     present_controls();
     bool fps = ps2_cfg.show_fps != 0;
     if (ImGui::Checkbox("Show FPS counter", &fps)) { ps2_cfg.show_fps = fps; changed(0); }
@@ -623,6 +633,7 @@ void tab_display() {
     ImGui::SeparatorText("Picture");
     aspect_controls();
     game_169_control();
+    fov_control();
     bool is = ps2_cfg.integer_scale != 0;
     if (ImGui::Checkbox("Integer scaling", &is)) { ps2_cfg.integer_scale = is; changed(0); }
     help("Scale only by whole multiples of the game's 448 lines, leaving a border instead of "

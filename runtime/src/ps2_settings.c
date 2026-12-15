@@ -343,6 +343,8 @@ static void sanitize(ps2_settings *s) {
     s->hud_layout = clampi(s->hud_layout, 0, 1);
     s->game_169 = s->game_169 != 0;
     s->game_169_declined = s->game_169_declined != 0;
+    if (s->fov_extra < 0) s->fov_extra = 0;
+    if (s->fov_extra > 30) s->fov_extra = 30;
     s->present_mode = clampi(s->present_mode, 0, 3);
     s->fps_limit = clampi(s->fps_limit, 0, 1000);
     s->show_fps = s->show_fps != 0;
@@ -431,6 +433,7 @@ static const cfg_field fields[] = {
     FI("display", "hud_layout", hud_layout, "with widescreen: 0 stretch the HUD with the picture, 1 keep it 4:3 in the centre"),
     FI("display", "game_starts_16_9", game_169, "AC Zero: 1 the game's own screen option starts at 16:9"),
     FI("display", "game_16_9_declined", game_169_declined, "set when you pick 4:3 in the game's menu: 1 leave the option alone"),
+    FI("display", "extra_field_of_view", fov_extra, "AC Zero: degrees added to the flight camera's field of view, 0-30"),
     FI("display", "present_mode", present_mode, "0 mailbox, 1 vsync (fifo), 2 immediate, 3 adaptive vsync"),
     FI("display", "fps_limit", fps_limit, "0 off"),
     FI("display", "show_fps", show_fps, "1 on"),

@@ -91,6 +91,7 @@ typedef struct ps2_settings {
     int   hud_layout;
     int   game_169;          /* AC Zero: start the game's own screen option at 16:9 */
     int   game_169_declined; /* 4:3 was picked in the game's menu since then */
+    int   fov_extra;         /* AC Zero: degrees added to the flight camera's field of view, 0-30 */
     int   present_mode;
     int   fps_limit;
     int   show_fps;

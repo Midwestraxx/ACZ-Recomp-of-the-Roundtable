@@ -57,6 +57,11 @@ Public references (no code copied, per the project's own notes)
   post-stall manoeuvres (cobra and kulbit; config/zero/psm.json) follow its
   description. None of its code or files is used; this is a separate
   implementation on the PS2 game's own flight model. All credit to them.
+- Ace Combat Zero FOV Control by 0x00Aro (a PC mod) showed where the game keeps
+  a field of view for each camera view; GracemeriaRecomp (an Ace Combat 6 port)
+  showed widening the game's own projection during gameplay only. The PS2
+  addresses were measured here and none of their code is used (wider field of
+  view; runtime/src/ps2_fov.c).
 
 Optional texture packs (NOT included; you download them yourself)
 ------------------------------------------------------------------
