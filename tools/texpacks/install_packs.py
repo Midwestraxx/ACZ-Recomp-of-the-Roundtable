@@ -36,13 +36,12 @@ Where the files go, inside --dest (default: texture_replacements):
     out.  When xbox-buttons and PhantomPhanatic's
     ACZ-pack are both installed, the mission-result line is drawn with Xbox
     icons from ACZ-pack's own picture (needs Pillow).
-  * pictures ACZ-pack is missing (a subtitle letter), drawn from that pack's
-    own pictures into the pack ACZ-pack-extras (see pack_extras.py; needs
-    Pillow).
 
 A file already in place with the same bytes is skipped.  A file in place with
 different bytes is kept, and reported, unless --replace is given.  Nothing is
-ever deleted from --dest.  New packs go below the packs listed in
+deleted from --dest, with one exception: the letter T that version 1.0 of this
+tool drew into ACZ-pack-extras, which showed in place of every space in the
+subtitles.  New packs go below the packs listed in
 priority.txt; change the order in the game's settings menu (Textures tab).
 
 .zip is read with Python itself.  .7z and .rar need one of: 7-Zip (7z.exe on
@@ -61,7 +60,6 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import xbox_buttons as xb  # noqa: E402
-import pack_extras  # noqa: E402
 from texpack_check import (COPY_SUFFIX, default_folder, in_terrain_folder,  # noqa: E402
                            parse_pcsx2, terrain_hash)
 
@@ -76,6 +74,7 @@ ALIASES = {
     'for ostrichmods': 'hud-upgrade-weapon-diagrams',
 }
 GROUND = 'ground-pack'
+WRONG_LETTER = 'b2987a9d949e807c-bfc52c0e5ec9179c-00001554.png'
 
 
 # ------------------------------------------------------------- archives ----
@@ -515,29 +514,19 @@ def result_strip(dest, dry, replace, inst):
     print('  drawn from %s\\%s.png (Classic and Modern)' % (src_pack, xb.STRIP))
 
 
-def extras(dest, dry, replace):
-    """Draw the pictures ACZ-pack is missing, from its own installed pictures."""
-    todo = []
-    for name, (src_name, sha, steps, what) in sorted(pack_extras.EXTRAS.items()):
-        match = [p for _, p in strip_sources(dest, src_name, (pack_extras.PACK,))
-                 if xb.sha256(p) == sha]
-        if match:
-            todo.append((name, match[0], steps, what))
-    if not todo:
+def remove_wrong_letter(dest, dry):
+    """Version 1.0 drew a subtitle letter under the name of the font's space."""
+    folder = os.path.join(dest, 'ACZ-pack-extras')
+    path = os.path.join(folder, WRONG_LETTER)
+    if not os.path.isfile(path):
         return
-    print('Pictures ACZ-pack is missing (into %s):' % pack_extras.PACK)
-    why = xb.strip_missing()
-    for name, src, steps, what in todo:
-        out = os.path.join(dest, pack_extras.PACK, name + '.png')
-        if os.path.isfile(out) and not replace:
-            print('  %s: already there' % what)
-        elif why:
-            print('  %s: not made: %s' % (what, why))
-        elif dry:
-            print('  %s: would be drawn' % what)
-        else:
-            pack_extras.draw(src, out, steps)
-            print('  %s: drawn' % what)
+    if dry:
+        print('Would remove %s: it shows a T in place of every space in the subtitles.' % path)
+        return
+    os.remove(path)
+    if not os.listdir(folder):
+        os.rmdir(folder)
+    print('Removed %s: it showed a T in place of every space in the subtitles.' % path)
 
 
 def listed_packs(dest):
@@ -571,7 +560,7 @@ def main(argv=None):
     finally:
         inst.close()
     result_strip(dest, a.dry_run, a.replace, inst)
-    extras(dest, a.dry_run, a.replace)
+    remove_wrong_letter(dest, a.dry_run)
     print()
     for pack, st in sorted(inst.per_pack.items()):
         print('  %-30s new %5d   already there %5d   kept (differs) %4d   replaced %4d'

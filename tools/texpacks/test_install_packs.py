@@ -255,32 +255,17 @@ class Install(unittest.TestCase):
         self.assertEqual(read(os.path.join(self.dest, 'xbox-buttons', 'layout-modern',
                                            square_n + '.png')), view)
 
-    @unittest.skipIf(ip.xb.strip_missing(), 'needs Pillow and the Windows fonts')
-    def test_missing_letter_drawn_from_the_pack(self):
-        from PIL import Image
-        import hashlib
-        src = os.path.join(self.dest, 'ACZ-pack', 'src-letter.png')
-        os.makedirs(os.path.dirname(src))
-        im = Image.new('RGBA', (128, 128), (0, 0, 0, 0))
-        im.paste(Image.new('RGBA', (48, 72), (240, 240, 240, 128)), (1, 24))
-        im.save(src)
-        extras = {'out-letter': ('src-letter', hashlib.sha256(read(src)).hexdigest(),
-                                 {'canvas': (128, 128), 'size': (38, 58), 'at': (0, 20)},
-                                 'a letter')}
-        with mock.patch.object(ip.pack_extras, 'EXTRAS', extras):
-            code, out = run([self.src], self.dest)
-            again = run([self.src], self.dest)[1]
-        self.assertIn('a letter: drawn', out)
-        self.assertIn('a letter: already there', again)
-        got = Image.open(os.path.join(self.dest, 'ACZ-pack-extras', 'out-letter.png'))
-        self.assertEqual(got.getchannel('A').getbbox(), (0, 20, 38, 78))
-        # A different source picture is not used.
-        with open(src, 'wb') as f:
-            f.write(b'changed')
-        os.remove(os.path.join(self.dest, 'ACZ-pack-extras', 'out-letter.png'))
-        with mock.patch.object(ip.pack_extras, 'EXTRAS', extras):
-            out = run([self.src], self.dest)[1]
-        self.assertNotIn('a letter', out)
+    def test_wrong_letter_of_version_1_0_removed(self):
+        folder = os.path.join(self.dest, 'ACZ-pack-extras')
+        os.makedirs(folder)
+        for name in (ip.WRONG_LETTER, 'mine.png'):
+            with open(os.path.join(folder, name), 'wb') as f:
+                f.write(b'x')
+        self.assertIn('Would remove', run([self.src], self.dest, '--dry-run')[1])
+        self.assertEqual(len(os.listdir(folder)), 2)
+        self.assertIn('Removed', run([self.src], self.dest)[1])
+        self.assertEqual(os.listdir(folder), ['mine.png'])
+        self.assertNotIn('Removed', run([self.src], self.dest)[1])
 
     @unittest.skipIf(ip.xb.strip_missing(), 'needs Pillow and the Windows fonts')
     def test_result_strip_drawn(self):

@@ -60,8 +60,8 @@ reorganised still installs:
 
 - `--dry-run` shows the result without writing anything.
 - A file already in place with the same bytes is skipped, so running it again
-  is safe. A file you changed is kept unless you add `--replace`. Nothing is
-  deleted.
+  is safe. A file you changed is kept unless you add `--replace`. Nothing of
+  yours is deleted.
 - New packs go below the packs listed in `priority.txt`. `hud-upgrade` and
   `ACZ-pack` draw many of the same HUD pieces differently: put the one you
   prefer higher in F4 > Textures.
@@ -70,9 +70,10 @@ reorganised still installs:
   from `ACZ-pack`'s own picture of it, for both layouts. It checks that picture
   is the one from PhantomPhanatic's pack first, and needs Pillow
   (`python -m pip install pillow`); without it the rest still installs.
-- Pictures `ACZ-pack` is missing (so far one subtitle letter, T) are drawn
-  from that pack's own pictures into a pack folder `ACZ-pack-extras`. The
-  source picture is checked by its bytes first, and Pillow is needed.
+- Version 1.0 of this tool also drew a subtitle letter into a pack folder
+  `ACZ-pack-extras`. That was a mistake: it shows a small T in place of every
+  space in the subtitles. Running the tool again removes it, and so does
+  deleting that folder.
 - Renamed downloads and new versions: files are chosen by their own names and
   folders, so a renamed archive or a new version of a pack still installs (a
   pack folder may then be named after the new download). A new version of the
@@ -282,6 +283,7 @@ there (copy suffixes like ` (1)`, short `BITS`, ground tiles outside a
 
 | What you see | Check |
 |---|---|
+| A small T in place of every space in the subtitles | Left by version 1.0: delete the folder `ACZ-pack-extras`, then F4 > Textures > Rescan packs |
 | Nothing changes | F4 > Textures > Use replacement textures is on; the log shows `texrep: N replacements`; the pack is a folder inside `texture_replacements` |
 | Log shows 0 replacements | The names: run the checker |
 | Some textures stay original | The pack doesn't have them (the seen index shows what's missing), or the file is smaller than the original |
