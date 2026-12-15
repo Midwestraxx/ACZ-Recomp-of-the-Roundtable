@@ -95,6 +95,7 @@ typedef struct ps2_settings {
     int   present_mode;
     int   fps_limit;
     int   show_fps;
+    int   check_updates; /* ask GitHub at start whether a newer release exists */
     float ui_scale;
     int   block_input_in_menu;
     int   pad_layout;    /* PS2_LAYOUT_*: which swap the pad bindings carry */

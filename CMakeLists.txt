@@ -100,6 +100,7 @@ set(RUNTIME_SOURCES
     runtime/src/ps2_wic.c
     runtime/src/ps2_mfvideo.c
     runtime/src/ps2_movie.c
+    runtime/src/ps2_update.c
     runtime/src/ps2_movie_hook.c
     runtime/src/ps2_ui.cpp
     runtime/src/rn/rn_census.c
@@ -151,11 +152,11 @@ target_link_libraries(${PS2_GAME} PRIVATE Threads::Threads m ${CMAKE_DL_LIBS}
                                   ${SDL3_LIBRARIES} Vulkan::Vulkan lua54 ${PS2_ZLIB})
 target_link_options(${PS2_GAME} PRIVATE -static-libstdc++ -static-libgcc)
 if(WIN32)
-  # Windows' imaging component, for JPEG replacement textures, and the
-  # identifiers of Media Foundation, for replacement movies (its functions are
-  # looked up while running).
+  # Windows' imaging component, for JPEG replacement textures; the identifiers
+  # of Media Foundation, for replacement movies (its functions are looked up
+  # while running); and WinHTTP, for the update check.
   target_link_libraries(${PS2_GAME} PRIVATE windowscodecs ole32 uuid
-                                    mfuuid)
+                                    mfuuid winhttp)
 endif()
 
 option(PS2_HOOK_ENTRIES "patchable entry sleds in generated code, for mod hooks" ON)
@@ -208,7 +209,7 @@ target_link_libraries(gsreplay PRIVATE Threads::Threads m
                                        ${SDL3_LIBRARIES} Vulkan::Vulkan ${PS2_ZLIB})
 target_link_options(gsreplay PRIVATE -static-libstdc++ -static-libgcc)
 if(WIN32)
-  target_link_libraries(gsreplay PRIVATE windowscodecs ole32 uuid mfuuid)
+  target_link_libraries(gsreplay PRIVATE windowscodecs ole32 uuid mfuuid winhttp)
 endif()
 if(PS2_DIAG)
   target_compile_definitions(gsreplay PRIVATE PS2_DIAG=1)

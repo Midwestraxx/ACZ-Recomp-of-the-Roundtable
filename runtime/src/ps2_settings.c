@@ -274,6 +274,7 @@ void ps2_settings_defaults(ps2_settings *s) {
     s->window_mode = PS2_WIN_BORDERLESS;
     s->deband = 1;
     s->jet_replay_fix = 1;
+    s->check_updates = 1;
     s->aspect_custom = 16.0f / 9.0f;
     s->hud_layout = PS2_HUD_CENTERED;
     s->present_mode = PS2_PRESENT_MAILBOX;
@@ -348,6 +349,7 @@ static void sanitize(ps2_settings *s) {
     s->present_mode = clampi(s->present_mode, 0, 3);
     s->fps_limit = clampi(s->fps_limit, 0, 1000);
     s->show_fps = s->show_fps != 0;
+    s->check_updates = s->check_updates != 0;
     s->ui_scale = clampf(s->ui_scale, 0.5f, 3.0f);
     s->block_input_in_menu = s->block_input_in_menu != 0;
     s->pad_layout = clampi(s->pad_layout, PS2_LAYOUT_CLASSIC, PS2_LAYOUT_MODERN);
@@ -437,6 +439,7 @@ static const cfg_field fields[] = {
     FI("display", "present_mode", present_mode, "0 mailbox, 1 vsync (fifo), 2 immediate, 3 adaptive vsync"),
     FI("display", "fps_limit", fps_limit, "0 off"),
     FI("display", "show_fps", show_fps, "1 on"),
+    FI("general", "check_for_updates", check_updates, "1 ask GitHub at start whether a newer release exists (nothing is downloaded by itself)"),
     FF("display", "menu_scale", ui_scale, "0.5..3"),
     FI("input", "block_game_input_in_menu", block_input_in_menu, "1 on"),
     FI("input", "controller_layout", pad_layout,

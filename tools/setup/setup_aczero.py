@@ -552,9 +552,45 @@ def configure_and_build(ctx):
         raise SetupError("build finished but %s is missing" % ctx.game)
 
 
+def source_hashes():
+    """{path inside the repository: hash} of everything the build compiles."""
+    files = [os.path.join(REPO, "CMakeLists.txt")]
+    for top in ("runtime", "third_party", os.path.join("tools", "launcher")):
+        for root, _, names in os.walk(os.path.join(REPO, top)):
+            files += [os.path.join(root, n) for n in names]
+    return {os.path.relpath(f, REPO).replace("\\", "/"): file_hash(f) for f in files}
+
+
+def date_changed_sources(ctx, now):
+    """Ninja goes by dates, and files from a release's zip carry the date they
+    were made, which can be older than the last build.  Give every file that is
+    not the one last built today's date (all of them after a build by version
+    1.0, which kept no list)."""
+    if not os.path.isfile(ctx.game):
+        return 0
+    try:
+        with open(ctx.p(".setup", "sources.json")) as f:
+            before = json.load(f)
+    except (OSError, ValueError):
+        before = {}
+    changed = [f for f, h in now.items() if before.get(f) != h]
+    for f in changed:
+        os.utime(os.path.join(REPO, f))
+    return len(changed)
+
+
 def stage_build(ctx):
     if not ctx.dry and not os.path.isfile(os.path.join(ctx.gen, "ps2_image.bin")):
         raise SetupError("generated code is missing; run the recomp stage first.")
+    if not ctx.dry:
+        now = source_hashes()
+        n = date_changed_sources(ctx, now)
+        if n:
+            say("%d project files are new or changed since the last build." % n)
+        # Kept before building: with their dates right, ninja can resume.
+        os.makedirs(ctx.p(".setup"), exist_ok=True)
+        with open(ctx.p(".setup", "sources.json"), "w") as f:
+            json.dump(now, f)
     configure_and_build(ctx)
     if not ctx.dry:
         ctx.mark("build", "")

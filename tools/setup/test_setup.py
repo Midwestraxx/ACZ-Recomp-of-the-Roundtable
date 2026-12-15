@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -193,6 +194,49 @@ class HashTests(unittest.TestCase):
         # The same value the project's own build script checks.
         with open(os.path.join(sa.REPO, "scripts", "build_zero.ps1"), encoding="utf-8") as f:
             self.assertIn(sa.EXPECTED_SHA256, f.read())
+
+
+class ChangedSources(unittest.TestCase):
+    def test_old_dates_do_not_hide_a_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, out = os.path.join(tmp, "repo"), os.path.join(tmp, "out")
+            names = ["CMakeLists.txt", "runtime/a.c", "runtime/b.c"]
+
+            def write(name, text):
+                path = os.path.join(repo, name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as f:
+                    f.write(text)
+                os.utime(path, (1e9, 1e9))        # as a zip's files: years old
+
+            def dated():
+                return [n for n in names if os.path.getmtime(os.path.join(repo, n)) > 1.5e9]
+            for n in names:
+                write(n, "one")
+            ctx = sa.Ctx(sa.parse(["--out", out]))
+            os.makedirs(ctx.gen)
+            open(os.path.join(ctx.gen, "ps2_image.bin"), "w").close()
+            with mock.patch.object(sa, "REPO", repo), \
+                    mock.patch.object(sa, "configure_and_build") as build, \
+                    mock.patch.object(sa, "say"):
+                sa.stage_build(ctx)               # the first build: dates are left alone
+                self.assertEqual(dated(), [])
+                os.makedirs(os.path.dirname(ctx.game))
+                open(ctx.game, "w").close()
+                sa.stage_build(ctx)
+                self.assertEqual(dated(), [])
+                write("runtime/a.c", "two")
+                build.side_effect = sa.SetupError("cut off")
+                self.assertRaises(sa.SetupError, sa.stage_build, ctx)
+                self.assertEqual(dated(), ["runtime/a.c"])
+                os.utime(os.path.join(repo, "runtime/a.c"), (2e9, 2e9))
+                self.assertRaises(sa.SetupError, sa.stage_build, ctx)
+                # Resuming does not make what was built meanwhile old again.
+                self.assertEqual(os.path.getmtime(os.path.join(repo, "runtime/a.c")), 2e9)
+                os.remove(ctx.p(".setup", "sources.json"))    # built by version 1.0
+                build.side_effect = None
+                sa.stage_build(ctx)
+                self.assertEqual(dated(), names)
 
 
 class DryRunTest(unittest.TestCase):

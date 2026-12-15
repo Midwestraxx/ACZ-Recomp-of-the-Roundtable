@@ -31,6 +31,35 @@ No Vulkan SDK is needed: the shaders come compiled in `runtime/shaders/spv`
 compiler gives the same bytes on every machine, and `tools/check_shaders.py`
 checks that they match).
 
+## Updating
+
+The game looks for a newer release when it starts (F4 > Quick turns that off) and
+offers an **Update** button at the top of the settings menu. The button closes
+the game and runs `tools/setup/update_windows.ps1`, which you can also start by
+double-clicking `Update-ACZero.bat`. It:
+
+1. downloads the release's zip from this project's GitHub page into
+   `build\update` and checks it against the SHA-256 GitHub gives for it;
+2. replaces the project files that changed, keeping the old ones in
+   `build\update\version-<old>`;
+3. runs the new version's `Setup-ACZero.bat` steps with the disc image named in
+   `build\aczero\disc_path.txt`. Only what changed is built again. Build tools
+   it has to download are removed afterwards; tools you kept stay;
+4. offers to start the game.
+
+Saves, settings, texture packs and movies are not touched. If a step fails, the
+old project files and the old game are put back. If the window is closed or the
+PC is turned off during the build, the next run finishes it first, and the menu
+says so. If you changed project files yourself, your versions are in the
+`version-<old>` folder.
+
+`Update-ACZero.bat -Zip "C:\path\to\release.zip"` installs a release you
+downloaded yourself. A git checkout is left alone: use `git pull`, then
+`Setup-ACZero.bat`.
+
+Version 1.0 has no updater. Extract the new zip over the old folder, replace the
+files, and run `Setup-ACZero.bat` again.
+
 ## Using tools you already have
 
 The repository stores only our source, configs, patches and tools. The game's
@@ -191,7 +220,8 @@ runtime, the shaders (source and compiled), `config/zero`, and the launcher sour
 
 Never in the repo: your disc, `SLUS_213.46`, `generated-zero`, the build, the
 VU1 captures and the compiled VU1 programs. The script writes only inside
-`--out`. The default `build\aczero` and the `.tools` folder are ignored by git.
+`--out` (it also freshens the dates of project files that changed since the last
+build, so that they are built again). The default `build\aczero` and the `.tools` folder are ignored by git.
 
 ## Tests
 

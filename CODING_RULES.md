@@ -64,6 +64,10 @@ build is `cmake -DPS2_DIAG=ON`.
   test linked against the runtime file, as `texstore_test.c` does). A bug fix
   gets a test that fails without it. Settings changes extend
   `tools/test_settings.py`.
+- A release needs `PS2_VERSION` in `runtime/include/ps2_version.h` raised, the tag
+  `v` + that number, and one zip named `ACZ-Recomp-of-the-Roundtable-V<number>.zip`
+  attached to it, with the project inside a single folder. The updater checks all
+  three. The README's download link names the same zip.
 - New options are off by default until tested, appear under the Trial tab, and
   document what was measured and what was not (MEASURED, CODE, INFERRED).
 - Notes for a finished study are shortened to findings and numbers that explain

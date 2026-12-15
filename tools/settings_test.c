@@ -96,7 +96,7 @@ int main(void) {
           && ps2_cfg.keep_skipped == 0 && ps2_cfg.ordered_display == 0,
           "timing defaults are not the usual behaviour");
     CHECK(ps2_cfg.small_date_copies == 0 && ps2_cfg.skip_tex_decode == 0
-          && ps2_cfg.jet_replay_fix == 1 && ps2_cfg.post_stall == 0 && ps2_cfg.fov_extra == 0,
+          && ps2_cfg.jet_replay_fix == 1 && ps2_cfg.post_stall == 0 && ps2_cfg.check_updates == 1 && ps2_cfg.fov_extra == 0,
           "trial options are not off by default (jet fix on for AC Zero; post-stall off)");
     CHECK(ps2_cfg.ao == 1 && ps2_cfg.ao_strength > 0.349f && ps2_cfg.ao_strength < 0.351f,
           "ambient occlusion default is not on at 0.35");
@@ -192,7 +192,7 @@ int main(void) {
         a.brightness = -0.12f; a.gamma = 1.3f; a.window_mode = PS2_WIN_EXCLUSIVE;
         a.fullscreen_type = PS2_WIN_EXCLUSIVE; a.fs_w = 1920; a.fs_h = 1080; a.fs_hz = 143.98f;
         a.aspect = PS2_ASPECT_CUSTOM; a.aspect_custom = 2.1f; a.widescreen = 1; a.integer_scale = 1; a.game_169 = 1; a.game_169_declined = 1;
-        a.present_mode = PS2_PRESENT_IMMEDIATE; a.fps_limit = 90; a.show_fps = 1; a.ui_scale = 1.25f;
+        a.present_mode = PS2_PRESENT_IMMEDIATE; a.fps_limit = 90; a.show_fps = 1; a.check_updates = 0; a.ui_scale = 1.25f;
         a.key[PS2_ACT_CROSS][1] = SDL_SCANCODE_SPACE;
         a.pad[PS2_ACT_R2][1] = PS2_PADBIND_BUTTON(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         a.deadzone = 0.15f; a.axis_scale = 1.4f; a.button_deadzone = 0.2f;
@@ -214,7 +214,7 @@ int main(void) {
               && b->fs_h == 1080 && feq(b->fs_hz, 143.98f) && b->aspect == PS2_ASPECT_CUSTOM
               && feq(b->aspect_custom, 2.1f) && b->widescreen == 0 && b->game_169 == 1 && b->game_169_declined == 1
               && b->integer_scale == 1
-              && b->present_mode == PS2_PRESENT_IMMEDIATE && b->fps_limit == 90 && b->show_fps == 1
+              && b->present_mode == PS2_PRESENT_IMMEDIATE && b->fps_limit == 90 && b->show_fps == 1 && b->check_updates == 0
               && feq(b->ui_scale, 1.25f), "display fields did not round-trip");
         CHECK(b->internal_res == 0, "internal resolution did not round-trip (%d)", b->internal_res);
         CHECK(!memcmp(b->key, a.key, sizeof a.key) && !memcmp(b->pad, a.pad, sizeof a.pad),

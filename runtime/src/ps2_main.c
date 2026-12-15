@@ -3,6 +3,7 @@
 #include "ps2_psm.h"
 #include "ps2_fov.h"
 #include "ps2_movie.h"
+#include "ps2_update.h"
 #include "ps2_runtime.h"
 #include "ps2_settings.h"
 #include "ps2_hle.h"
@@ -613,6 +614,7 @@ int main(int argc, char **argv) {
         return bad ? 1 : 0;
     }
     ps2_video_hidden(want_hidden);
+    if (ps2_cfg.check_updates && (!want_hidden || PS2_DEVENV("PS2_UPDATE_TEST"))) ps2_update_check();
     if (want_video && ps2_video_init(PS2_GAME_TITLE, 640, 448) != 0) {
         ps2_log("warning: no video output; running headless");
         want_video = 0;

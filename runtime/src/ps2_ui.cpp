@@ -9,6 +9,8 @@
 #include "ps2_texhd.h"
 #include "ps2_vk.h"
 #include "ps2_diag.h"
+#include "ps2_update.h"
+#include "ps2_version.h"
 
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
@@ -561,6 +563,8 @@ void layout_control() {
          "still show the PS2 buttons.");
 }
 
+void update_controls();
+
 void tab_quick() {
     ImGuiStyle &st = ImGui::GetStyle();
     ImGui::SeparatorText("Graphics quality");
@@ -608,6 +612,8 @@ void tab_quick() {
     if (ImGui::Button("Controller bindings")) g_want_tab = TAB_CONTROLLER;
     ImGui::SameLine();
     if (ImGui::Button("Dead zones")) g_want_tab = TAB_ANALOG;
+
+    update_controls();
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -932,6 +938,86 @@ void draw_fps() {
         ImGui::Text("%.0f FPS  %.1f ms", (double)io.Framerate,
                     io.Framerate > 0.0f ? 1000.0 / (double)io.Framerate : 0.0);
     ImGui::End();
+}
+
+/* How to open the menu, and whether there is a newer version, at game start. */
+constexpr float START_NOTE_SECONDS = 10.0f;
+float g_start_note = START_NOTE_SECONDS;
+
+bool start_note_due() { return g_start_note > 0.0f; }
+
+void draw_start_note() {
+    ImGuiIO &io = ImGui::GetIO();
+    const int state = ps2_update_state();
+    const char *version = ps2_update_unfinished()      ? " | Update is not finished"
+                        : state == PS2_UPDATE_NEWER    ? " | Update is available"
+                        : state == PS2_UPDATE_CURRENT  ? " | Version is up to date" : "";
+    char text[96];
+    snprintf(text, sizeof text, "Press F4 or RS+LS for menu%s", version);
+    g_start_note -= std::min(io.DeltaTime, 0.1f);   /* a loading pause does not use it up */
+
+    ImDrawList *list = ImGui::GetBackgroundDrawList();
+    const float edge = std::max(1.0f, std::round(g_dpi * ps2_cfg.ui_scale));
+    const ImVec2 at(std::floor(io.DisplaySize.x - ImGui::CalcTextSize(text).x - 14.0f * g_dpi),
+                    std::floor(14.0f * g_dpi));
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++)
+            if (x || y) list->AddText(ImVec2(at.x + edge * (float)x, at.y + edge * (float)y),
+                                      IM_COL32(0, 0, 0, 255), text);
+    list->AddText(at, IM_COL32_WHITE, text);
+}
+
+void quit();
+
+void update_banner() {
+    const char *id = "Update the game?";
+    bool cut = ps2_update_unfinished() != 0;
+    if (!cut && ps2_update_state() != PS2_UPDATE_NEWER) return;
+    if (cut) ImGui::TextColored(WARN, "The last update was not finished.");
+    else ImGui::TextColored(WARN, "Version %s is available (this is %s).", ps2_update_latest(), PS2_VERSION);
+    ImGui::SameLine();
+    if (cut || ps2_update_can_install()) {
+        if (ImGui::SmallButton(cut ? "Finish the update..." : "Update...")) ImGui::OpenPopup(id);
+        ImGui::SameLine();
+    }
+    if (ImGui::SmallButton("See what's new")) SDL_OpenURL(PS2_RELEASE_PAGE);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    static bool failed;
+    ImGui::TextUnformatted("The game closes, and progress since your last save is lost.\n"
+                           "The new version is then built from your disc image in its own window\n"
+                           "(and downloaded first, if it is not here yet), which can take from a few minutes to about 45. The game\n"
+                           "can be started again when it is done. Saves and settings stay.");
+    if (failed) ImGui::TextColored(WARN, "The updater did not start. Run Update-ACZero.bat instead.");
+    if (ImGui::Button("Close and update", ImVec2(ImGui::GetFontSize() * 10.0f, 0.0f))) {
+        failed = !ps2_update_install();
+        if (!failed) quit();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", ImVec2(ImGui::GetFontSize() * 7.0f, 0.0f))) ImGui::CloseCurrentPopup();
+    ImGui::SetItemDefaultFocus();
+    ImGui::EndPopup();
+}
+
+void update_controls() {
+    ImGui::SeparatorText("Updates");
+    bool on = ps2_cfg.check_updates != 0;
+    if (ImGui::Checkbox("Look for a new version at start", &on)) {
+        ps2_cfg.check_updates = on;
+        changed(0);
+    }
+    help("Asks GitHub for the number of the newest release when the game starts, and says so if "
+         "there is a newer one. Nothing is downloaded until you choose Update.");
+    int state = ps2_update_state();
+    ImGui::BeginDisabled(state == PS2_UPDATE_CHECKING);
+    if (ImGui::Button("Check now")) ps2_update_check();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (state == PS2_UPDATE_CHECKING) ImGui::TextUnformatted("Checking...");
+    else if (state == PS2_UPDATE_CURRENT) ImGui::Text("Version %s: up to date.", PS2_VERSION);
+    else if (state == PS2_UPDATE_NEWER) ImGui::Text("Version %s is available.", ps2_update_latest());
+    else if (state == PS2_UPDATE_FAILED) ImGui::Text("Version %s: GitHub could not be reached.", PS2_VERSION);
+    else ImGui::Text("This is version %s.", PS2_VERSION);
 }
 
 /* One timing option.  Greyed out when a launch file or test has fixed it. */
@@ -1290,6 +1376,7 @@ void draw_menu() {
     bool open = true;
     if (ImGui::Begin(PS2_GAME_NAME " - Settings###ps2settings", &open, ImGuiWindowFlags_NoCollapse)) {
         float footer = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 2.0f;
+        update_banner();
         if (ImGui::BeginTabBar("tabs")) {
             static const char *const TABS[] = {
                 "Quick", "Display", "Rendering", "Post-processing",
@@ -1505,7 +1592,7 @@ int ps2_ui_event(const SDL_Event *e) {
 }
 
 void ps2_ui_draw(VkCommandBuffer cmd) {
-    if (!g_init || (!shown() && !ps2_cfg.show_fps)) return;
+    if (!g_init || (!shown() && !ps2_cfg.show_fps && !start_note_due())) return;
     ImGuiIO &io = ImGui::GetIO();
     if (g_cap == CAP_PAD) io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
     else io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
@@ -1516,6 +1603,7 @@ void ps2_ui_draw(VkCommandBuffer cmd) {
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     if (ps2_cfg.show_fps) draw_fps();
+    if (start_note_due()) draw_start_note();
     if (g_visible) {
         draw_menu();
         draw_capture_popup();
