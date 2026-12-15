@@ -5,8 +5,8 @@ a Bandai Namco Entertainment title. A script checks this against your own copy
 of the game, so anyone can repeat the audit and get the same result.
 
 - Tool: `tools/audit/content_audit.py`
-- Last run: 2026-12-13, on 317 tracked files (239 checked line by line, about
-  65,000 lines; the 78 in `third_party/` are listed with their licences)
+- Last run: 2026-12-15, for version 1.1, on 333 tracked files (255 checked line by
+  line, about 68,000 lines; the 78 in `third_party/` are listed with their licences)
 - Result: **PASS, 0 findings**, and no pattern match in any earlier version of
   any file in the history
 
@@ -78,6 +78,9 @@ each occurs 3 or more times in the game's code, so they are ordinary values.
 - Disc file paths and the save directory names.
 - Function names the project chose, and descriptions of what code at an
   address does, in the project's own words.
+- For mods: their names, authors and links, checksums of a few of their
+  pictures, and the layout of the cutscene mod's archive, so that the installers
+  can read your own downloads. No mod's files are included.
 - Sony PS2 SDK function names (`sceGsSyncV`, ...), which name the interface
   the runtime provides; no SDK code is included.
 

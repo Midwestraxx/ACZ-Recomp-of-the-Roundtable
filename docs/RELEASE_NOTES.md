@@ -6,6 +6,41 @@
 > own copy of the PS2 disc. Builds from other sites are not from this project
 > and may be modified or unsafe.
 
+## Version 1.1
+
+**New**
+
+- **Remastered cutscenes:** the pictures of all 53 movies can be replaced, and
+  `tools/movies/install_movies.py` installs brucecrossan's *FMV's Remastered*
+  from your own download. See `docs/HD_MOVIES.md`.
+- **Wider field of view** in flight, up to 30 degrees, in every camera view (F4
+  > Display; off by default).
+- **Cobra and kulbit** (F4 > Trial; off by default). The idea, behaviour and
+  starting values are from the PC mod ACZ Enhanced Gunplay by Volcano Water,
+  Gamingroach and SuperOstrich.
+- **Updates:** the game looks for a new version when it starts, and can download
+  it and rebuild itself (README, "Updating"). It can be turned off.
+- **Start message:** for the first 10 seconds, the top right of the screen says
+  how to open the menu and whether a newer version is available.
+
+**Fixed**
+
+- **A small T in place of every space in the subtitles.** Version 1.0's texture
+  installer caused this for players who installed PhantomPhanatic's pack with it
+  and had Pillow. It drew a letter under the name of the font's space. To fix it,
+  run `install_packs.py` again, or delete the folder
+  `texture_replacements\ACZ-pack-extras`.
+
+**Known limits**
+
+- Not every remastered cutscene has been watched in the game yet. The ending's
+  picture drifts by about 0.2 seconds.
+- The results screen after a mission still has a black background in place of the
+  replay.
+
+**Coming from 1.0:** extract the new zip over the old folder, replace the files,
+and run `Setup-ACZero.bat` again. Saves and settings stay.
+
 ## What this is built on
 
 This repository continues **ps2recomp: Ace Combat 5** by **sal063**
@@ -18,7 +53,7 @@ first commit of this branch is sal063's code as of their commit `625ac19`
 The port is applied on top of that first commit as a short
 series of themed commits.
 
-## What was added to the original project
+## What was added to the original project in version 1.0
 
 - **AC Zero port.** Per-game addresses in `runtime/include/ps2_game.h`,
   recompiler inputs in `config/zero/`, and analysis of the AC Zero
