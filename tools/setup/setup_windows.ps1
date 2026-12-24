@@ -36,7 +36,15 @@ $isPrivate = ($msys -eq $private)
 function Say($t) { Write-Host $t }
 function Ask($q) {
     if ($Yes) { return $true }
-    return (Read-Host "$q [y/N]") -match '^(y|yes)$'
+    # Drop keys pressed while the checks ran, so an early Enter is not the answer.
+    try { while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) } } catch { }
+    foreach ($try in 1..3) {
+        $a = "$(Read-Host "$q [y/n]")".Trim()
+        if ($a -match '^(y|yes)$') { return $true }
+        if ($a -match '^(n|no)$') { return $false }
+        Say "Please type y or n, then press Enter."
+    }
+    return $false
 }
 function Msys($cmd) {
     $env:MSYSTEM = 'UCRT64'; $env:CHERE_INVOKING = '1'
